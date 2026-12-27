@@ -1,0 +1,16 @@
+---
+interface Props { name: string; caption: string }
+const { name, caption } = Astro.props;
+const root = `${import.meta.env.BASE_URL.replace(/\/$/, '')}/racerl/${name}`;
+---
+<figure class="video">
+  <video controls preload="none" playsinline poster={`${root}.jpg`}>
+    <source src={`${root}.mp4`} type="video/mp4" />
+  </video>
+  <figcaption>{caption}</figcaption>
+</figure>
+<style>
+  .video { margin: 1.8rem 0; }
+  .video video { display: block; width: 100%; aspect-ratio: 16 / 9; border-radius: 6px; background: #000; }
+  .video figcaption { font-size: .85rem; opacity: .75; margin-top: .5rem; }
+</style>

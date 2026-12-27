@@ -1,0 +1,14 @@
+---
+import { Image } from 'astro:assets';
+interface Props { img: ImageMetadata; alt: string; caption?: string }
+const { img, alt, caption = alt } = Astro.props;
+---
+<figure class="chart">
+  <a href={img.src} target="_blank" rel="noopener"><Image src={img} alt={alt} /></a>
+  <figcaption>{caption}</figcaption>
+</figure>
+<style>
+  .chart { margin: 1.8rem 0; }
+  .chart :global(img) { display: block; width: 100%; height: auto; background: #fff; border-radius: 6px; }
+  .chart figcaption { font-size: .85rem; opacity: .75; margin-top: .5rem; }
+</style>

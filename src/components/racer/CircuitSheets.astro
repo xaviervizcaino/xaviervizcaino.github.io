@@ -1,0 +1,29 @@
+---
+import { Image } from 'astro:assets';
+interface Props { summary: string }
+const { summary } = Astro.props;
+const files = import.meta.glob<{ default: ImageMetadata }>('../../assets/racerl/circuits/*.png', { eager: true });
+const special: Record<string, string> = { montmelo: 'Montmeló', sao_paulo: 'São Paulo' };
+const sheets = Object.entries(files)
+  .map(([path, module]) => {
+    const id = path.split('/').pop()!.replace('.png', '');
+    const name = special[id] ?? id.split('_').map((w) => w[0].toUpperCase() + w.slice(1)).join(' ');
+    return { name, img: module.default };
+  })
+  .sort((a, b) => a.name.localeCompare(b.name));
+---
+<details class="sheets">
+  <summary>{summary}</summary>
+  {sheets.map(({ name, img }) => (
+    <details>
+      <summary>{name}</summary>
+      <a href={img.src} target="_blank" rel="noopener"><Image src={img} alt={name} loading="lazy" /></a>
+    </details>
+  ))}
+</details>
+<style>
+  .sheets { border: 1px solid var(--line); border-radius: 12px; padding: .8rem 1rem; margin: 1.8rem 0; }
+  .sheets summary { cursor: pointer; }
+  .sheets details { border-top: 1px solid var(--line); padding: .35rem 0; margin-top: .35rem; }
+  .sheets :global(img) { display: block; width: 100%; height: auto; margin-top: .5rem; background: #fff; border-radius: 6px; }
+</style>

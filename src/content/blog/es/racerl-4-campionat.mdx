@@ -9,7 +9,18 @@ part: 4
 ---
 
 import { Image } from 'astro:assets';
-import campionat from '../../../assets/racerl/campionat-es.png';
+import gap from '../../../assets/racerl/gap-optimal.png';
+import learning from '../../../assets/racerl/learning-monza.png';
+import practice from '../../../assets/racerl/practice-curves.png';
+import behaviour from '../../../assets/racerl/behaviour.png';
+import xaiSees from '../../../assets/racerl/xai-sees.png';
+import xaiAttention from '../../../assets/racerl/xai-attention.png';
+import xaiAttribution from '../../../assets/racerl/xai-attribution.png';
+import xaiBrakes from '../../../assets/racerl/xai-brakes.png';
+import xaiNeeds from '../../../assets/racerl/xai-needs.png';
+import Chart from '../../../components/racer/Chart.astro';
+import Video from '../../../components/racer/Video.astro';
+import CircuitSheets from '../../../components/racer/CircuitSheets.astro';
 import cursa from '../../../assets/racerl/cursa-es.png';
 import Championship from '../../../components/racer/es/Championship.astro';
 import Transformer from '../../../components/racer/es/Transformer.astro';
@@ -48,6 +59,14 @@ Para comparar con tiempos reales creé un coche inspirado en la F1 actual (800 k
 
 Los pilotos generales, A y B, aprenden cada uno con piezas de una mitad de los circuitos y pistas inventadas, durante 600 millones de pasos: unos nueve meses de conducción. Cada circuito lo corre el piloto que **no lo ha visto**. El coche también varía: por ejemplo agarre ±10 %, masa ±12 % y carga aerodinámica ±15 %.
 
+### Ver cómo aprende
+
+Este es el piloto A aprendiendo, visto siempre en Monza, un circuito que nunca ha usado para entrenar. Al principio no se mueve; con 6 horas de conducción se sale en la primera frenada; con 29 se para antes de la primera chicane; con 87 completa la primera vuelta, en 2:50; y termina en 1:29,35 con salida parada.
+
+<Video name="learning-monza" caption="Vídeo (2 min 48 s, rótulos en inglés): de no saber conducir a competir." />
+
+<Chart img={learning} alt="Tiempo de una vuelta en Monza según las horas de conducción del piloto general" />
+
 ## Aprender a aprender
 
 El **meta-aprendizaje** no busca unos pesos que sean los mejores de media, sino unos desde los que **se aprende deprisa** cada tarea nueva. Si $U^k_{\mathcal{T}}(\theta)$ son $k$ actualizaciones de aprendizaje en la tarea $\mathcal{T}$:
@@ -79,6 +98,12 @@ La columna del medio es el control: el meta-aprendido había entrenado un 79 % m
 
 Cada circuito tiene tres sesiones (60 actualizaciones, unas 350 horas de conducción), con un ritmo de aprendizaje más bajo y la exploración reabierta con un techo. Después de cada actualización se hace una vuelta de control.
 
+### Cómo se especializa
+
+Cada gráfico pequeño es un circuito: la distancia a la óptima después de cada actualización de práctica. La práctica en sí añade poco (un 0,7 % de mediana en los 19 circuitos donde ya completaba la vuelta antes de practicar). La mayor parte de la diferencia con el piloto sin practicar ya está desde el principio, con los pesos meta-aprendidos, que además han entrenado más.
+
+<Chart img={practice} alt="Evolución de la distancia a la óptima durante la práctica, en los 25 circuitos" />
+
 La carrera es con salida parada, distancia completa y el combustible que se va gastando. No hay tráfico. **Las 25 carreras se terminaron.** Este es Montmeló, 66 vueltas:
 
 <Image src={cursa} alt="Tiempo por vuelta en la carrera de Montmeló" />
@@ -87,24 +112,64 @@ El tiempo baja sobre todo porque el coche se aligera.
 
 ## La clasificación
 
-<Image src={campionat} alt="Distancia a la vuelta óptima por circuito, sin practicar y después de practicar" />
+<Chart img={gap} alt="Distancia a la vuelta óptima lanzada en cada circuito: piloto general sin practicar, agente especializado y vuelta real de F1" />
 
 Mediana de los 25 circuitos, vuelta lanzada:
 
 | | contra la óptima | contra la F1 real |
 |---|---|---|
-| sin practicar | +9,3 % | +8,4 % |
-| meta-aprendido y practicado | +3,7 % | +2,5 % |
+| sin practicar | +13,1 % | +8,4 % |
+| meta-aprendido y practicado | +7,3 % | +2,5 % |
 
-El mejor es Shanghái (+1,4 % de la óptima) y el peor Mónaco (+13,8 %).
+El mejor es Shanghái (+4,7 % de la óptima) y el peor Mónaco (+16,2 %). Las vueltas reales de F1 son un 5,2 % más lentas que la óptima del simulador (mediana de los circuitos comparables), y por eso las dos columnas son tan distintas.
 
 <Callout title="Cuidado con la comparación con la F1">El coche es un modelo, algunos trazados no son el actual, en Las Vegas la clasificación real fue en mojado, no modelo los peraltes y 350 horas de práctica son mucho más que un fin de semana.</Callout>
+
+### Cómo conduce
+
+Comparado con la óptima, pasa menos distancia a fondo en los 25 circuitos y frena durante más metros en 24. En la curva más lenta suele ir más despacio.
+
+<Chart img={behaviour} alt="Velocidad punta, curva más lenta, distancia a fondo y distancia frenando, agente contra vuelta óptima" />
+
+<CircuitSheets summary="Ficha de cada uno de los 25 circuitos: trazada, velocidad, pedal, tiempo perdido y práctica" />
+
+## Qué ve y por qué hace lo que hace
+
+Para abrir la caja negra he hecho conducir de nuevo al agente especializado de Monza y he mirado qué recibe, dónde presta atención y qué mueve cada acción.
+
+<Chart img={xaiSees} alt="Las entradas del agente cuando empieza a frenar, y cuáles mueven el pedal" />
+
+En cada instante recibe 92 números: el estado del coche y la curvatura y la pendiente de 40 puntos, hasta 312 m. Cuando va a frenar, lo que empuja hacia el freno es la curva que viene, la velocidad y el pedal que ya llevaba.
+
+<Chart img={xaiAttention} alt="Atención del transformer a los trozos de pista a lo largo de la vuelta" />
+
+El transformer sigue cada curva desde que aparece a lo lejos hasta que llega a ella. La atención muestra qué combina la red, no qué decide.
+
+<Chart img={xaiAttribution} alt="Contribución de cada entrada al pedal y al volante a lo largo de la vuelta (gradientes integrados)" />
+
+Los [gradientes integrados](https://arxiv.org/abs/1703.01365) reparten cada acción entre las entradas, comparándola con el instante medio de la vuelta.
+
+<Chart img={xaiBrakes} alt="El pedal que pide la red si se cambia una sola cosa en las entradas" />
+
+Si se borran las curvas de las entradas, en Monza nunca pide una frenada fuerte. Si la curva aparece 40 m más lejos, retrasa la frenada solo 4-7 m en tres de las seis zonas, y en las otras tres frena más flojo: el punto de frenada también depende de otras entradas.
+
+<Chart img={xaiNeeds} alt="Qué pasa cuando conduce sin ver parte de la información, en cuatro circuitos" />
+
+La prueba más directa es ocultarle cosas y dejarlo conducir:
+
+- con 96 m de pista visible o menos no completa las vueltas en ninguno de los cuatro circuitos; le bastan 128 en tres, y Suzuka necesita 176;
+- sin pendiente ni cambios de rasante conduce casi igual (entre −0,27 y +0,14 s por vuelta);
+- sin velocidad, derivas, controles anteriores, posición, bordes o curvatura se sale o hace un trompo.
+
+Quitar un grupo de entradas lo pone en una situación que nunca ha visto: indica que depende de él, no cuánto.
+
+<p><a href={`${import.meta.env.BASE_URL.replace(/\/$/, '')}/racerl/viewer-monza.html`} target="_blank" rel="noopener">Abre el visor interactivo de la vuelta</a> (en inglés, 4,5 MB).</p>
 
 ## Lo que queda
 
 - Entender por qué no aprovecha todo el ancho.
 - Repetir las comparaciones con más semillas.
-- Visualizar al agente conduciendo: de momento la herramienta solo funciona con las redes simples.
+- Repetir el campeonato con un solo piloto general, entrenado con piezas de todos los circuitos (se está entrenando).
 
 Cuando tenga los resultados finales, los explicaré aquí.
 

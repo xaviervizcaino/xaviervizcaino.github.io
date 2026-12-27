@@ -71,7 +71,7 @@ The margin forces training on a narrower track than the exam. Kerbs help, but it
 
 Then I added **elevation**, with real heights from [OpenF1](https://openf1.org). Slope enters as a component of gravity, and vertical curvature $\kappa_v = d^2z/ds^2$ changes the normal load, roughly $g_n \approx g\cos\theta + v^2 \kappa_v$.
 
-On circuits with elevation, models trained on flat ground completed 50 laps; those trained with elevation, 54; and those trained with elevation **without observing the slope**, 56. Having practised it seems to matter more than seeing it, although four models are not enough to make it a law.
+On circuits with elevation, models trained on flat ground completed 50 laps; those trained with elevation, 54; and those trained with elevation **without observing the slope**, 56. Having practised it seems to matter more than seeing it, although four models are not enough to make it a law. I later checked it with the transformer of [part 4](../racerl-4-campionat/): without slope and crests it drives almost the same.
 
 ## From two wheels to four
 

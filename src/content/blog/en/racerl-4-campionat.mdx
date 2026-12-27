@@ -9,7 +9,18 @@ part: 4
 ---
 
 import { Image } from 'astro:assets';
-import campionat from '../../../assets/racerl/campionat-en.png';
+import gap from '../../../assets/racerl/gap-optimal.png';
+import learning from '../../../assets/racerl/learning-monza.png';
+import practice from '../../../assets/racerl/practice-curves.png';
+import behaviour from '../../../assets/racerl/behaviour.png';
+import xaiSees from '../../../assets/racerl/xai-sees.png';
+import xaiAttention from '../../../assets/racerl/xai-attention.png';
+import xaiAttribution from '../../../assets/racerl/xai-attribution.png';
+import xaiBrakes from '../../../assets/racerl/xai-brakes.png';
+import xaiNeeds from '../../../assets/racerl/xai-needs.png';
+import Chart from '../../../components/racer/Chart.astro';
+import Video from '../../../components/racer/Video.astro';
+import CircuitSheets from '../../../components/racer/CircuitSheets.astro';
 import cursa from '../../../assets/racerl/cursa-en.png';
 import Championship from '../../../components/racer/en/Championship.astro';
 import Transformer from '../../../components/racer/en/Transformer.astro';
@@ -48,6 +59,14 @@ To compare with real times I built a car inspired by current F1 (800 kg, 754 kW)
 
 The general drivers, A and B, each learn on pieces from one half of the circuits plus invented tracks, for 600 million steps: about nine months of driving. Each circuit is raced by the driver that **has not seen it**. The car also varies: for example grip ±10%, mass ±12% and downforce ±15%.
 
+### Watching it learn
+
+This is driver A learning, always shown on Monza, a circuit it never used for training. At first it does not move; after 6 hours of driving it goes off at the first braking; after 29 it stops before the first chicane; after 87 it completes its first lap, in 2:50; and it ends at 1:29.35 from a standing start.
+
+<Video name="learning-monza" caption="Video (2 min 48 s): from not knowing how to drive to competing." />
+
+<Chart img={learning} alt="Lap time on Monza against the hours of driving of the general driver" />
+
 ## Learning to learn
 
 **Meta-learning** does not look for weights that are best on average, but for weights from which each new task is **learned quickly**. If $U^k_{\mathcal{T}}(\theta)$ are $k$ learning updates on task $\mathcal{T}$:
@@ -79,6 +98,12 @@ The middle column is the control: the meta-learned driver had trained 79% more. 
 
 Each circuit gets three sessions (60 updates, some 350 hours of driving), with a lower learning rate and exploration reopened under a ceiling. After each update there is a check lap.
 
+### How it specialises
+
+Each small chart is one circuit: the gap to the optimum after every practice update. Practice itself adds little (a median of 0.7% on the 19 circuits where it could already complete the lap before practising). Most of the difference with the driver that does not practise is there from the start, in the meta-learned weights, which have also trained more.
+
+<Chart img={practice} alt="Gap to the optimum during practice on the 25 circuits" />
+
 The race has a standing start, full distance and fuel burning off. There is no traffic. **All 25 races were finished.** This is Montmeló, 66 laps:
 
 <Image src={cursa} alt="Lap times in the Montmeló race" />
@@ -87,24 +112,64 @@ Times drop mainly because the car gets lighter.
 
 ## The standings
 
-<Image src={campionat} alt="Gap to the optimal lap per circuit, before and after practice" />
+<Chart img={gap} alt="Gap to the optimal flying lap on each circuit: general driver without practice, specialised agent and real F1 lap" />
 
 Median of the 25 circuits, flying lap:
 
 | | vs optimum | vs real F1 |
 |---|---|---|
-| no practice | +9.3% | +8.4% |
-| meta-learned and practised | +3.7% | +2.5% |
+| no practice | +13.1% | +8.4% |
+| meta-learned and practised | +7.3% | +2.5% |
 
-The best is Shanghai (+1.4% over the optimum) and the worst Monaco (+13.8%).
+The best is Shanghai (+4.7% over the optimum) and the worst Monaco (+16.2%). Real F1 laps are 5.2% slower than the simulator's optimum (median of the comparable circuits), which is why the two columns differ so much.
 
 <Callout title="Careful with the F1 comparison">The car is a model, some layouts are not the current ones, the real Las Vegas qualifying was wet, I do not model banking and 350 hours of practice is far more than a weekend.</Callout>
+
+### How it drives
+
+Compared with the optimum, it spends less distance at full throttle on all 25 circuits and brakes over more metres on 24. In the slowest corner it is usually slower.
+
+<Chart img={behaviour} alt="Top speed, slowest corner, distance at full throttle and distance braking, agent against optimal lap" />
+
+<CircuitSheets summary="One sheet for each of the 25 circuits: line, speed, pedal, time lost and practice" />
+
+## What it sees and why it does what it does
+
+To open the black box I drove the specialised Monza agent again and looked at what it receives, where it pays attention and what moves each action.
+
+<Chart img={xaiSees} alt="The agent's inputs as it starts to brake, and which of them move the pedal" />
+
+At every instant it gets 92 numbers: the state of the car plus the curvature and slope at 40 points, up to 312 m. As it goes for the brakes, what pushes towards braking is the coming corner, the speed and the pedal it already had.
+
+<Chart img={xaiAttention} alt="Attention of the transformer to the stretches of road along the lap" />
+
+The transformer follows each corner from the moment it appears in the distance until it gets there. Attention shows what the network combines, not what it decides.
+
+<Chart img={xaiAttribution} alt="Contribution of each input to pedal and steering along the lap (integrated gradients)" />
+
+[Integrated gradients](https://arxiv.org/abs/1703.01365) split each action among the inputs, comparing it with the average instant of the lap.
+
+<Chart img={xaiBrakes} alt="The pedal the network asks for when one thing is changed in its inputs" />
+
+With the corners removed from the inputs, on Monza it never asks for hard braking. With the corner 40 m farther away, it brakes only 4-7 m later in three of the six zones, and more gently in the other three: the braking point also depends on other inputs.
+
+<Chart img={xaiNeeds} alt="What happens when it drives without part of the information, on four circuits" />
+
+The most direct test is to hide things and let it drive:
+
+- with 96 m of visible road or less it does not complete the laps on any of the four circuits; 128 m are enough on three, and Suzuka needs 176;
+- without slope and crests it drives almost the same (between −0.27 and +0.14 s a lap);
+- without speed, slip, previous controls, position, edges or curvature it leaves the track or spins.
+
+Removing a group of inputs puts it in a situation it has never seen: it shows that it depends on it, not how much.
+
+<p><a href={`${import.meta.env.BASE_URL.replace(/\/$/, '')}/racerl/viewer-monza.html`} target="_blank" rel="noopener">Open the interactive lap viewer</a> (4.5 MB).</p>
 
 ## What is left
 
 - Understand why it does not use the whole width.
 - Repeat the comparisons with more seeds.
-- Visualise the agent driving: for now the tool only works with the simple networks.
+- Run the championship again with a single general driver, trained on pieces of all the circuits (training now).
 
 When I have the final results, I will explain them here.
 

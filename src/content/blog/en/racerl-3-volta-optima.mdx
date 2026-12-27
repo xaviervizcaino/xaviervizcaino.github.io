@@ -101,6 +101,8 @@ Each variant changes **one thing only** and is compared on paired laps: same cir
 
 **Does it see too little?** Going from 192 to 312 m of curvature does help: median top speed goes from 64.8 to 67.0 m/s and three of four models cut between 0.7 and 1.7 points.
 
+The reverse test, with the transformer of [part 4](../racerl-4-campionat/): if a trained agent has the road hidden beyond 96 m or less, it does not complete the laps; 128-176 m are enough. Hiding information from an agent is not the same as training it with less.
+
 ## The mystery of the line
 
 The optimum does the classic outside, inside, outside using the whole width: 0.73, 0.98 and 0.73 of the half width. The agent draws the same shape at less than half the size: 0.19, 0.42 and 0.17.
