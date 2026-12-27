@@ -8,27 +8,59 @@ series: "RacerRL"
 part: 3
 ---
 
-import volta from '../../../assets/racerl/volta-montmelo.png';
 import { Image } from 'astro:assets';
+import volta from '../../../assets/racerl/volta-montmelo.png';
+import Collocation from '../../../components/racer/Collocation.astro';
 
-Completar una volta no diu res de la qualitat. Necessitava un referent: la **volta òptima** del mateix cotxe al mateix circuit.
 
-## Control òptim en lloc d'aprenentatge
+Completar una volta no diu res de la qualitat. Calia un referent: la **volta òptima** del mateix cotxe al mateix circuit, calculada amb control òptim clàssic.
 
-He portat el cotxe de quatre rodes a **CasADi** (coincideix amb el model en JAX fins a 10⁻⁸, llevat del suavitzat) i he plantejat el problema de temps mínim:
+L'RL i l'optimització responen preguntes diferents. L'agent aprèn una **política** $\pi(o)$ que reacciona amb informació local. L'optimitzador calcula una **trajectòria** per a un circuit concret, coneixent-lo sencer.
 
-- la variable independent és la distància $s$, no el temps;
-- l'estat inclou posició a la pista, velocitats, derives i els actuadors;
-- col·locació directa (Radau IIA, dues etapes), resolta amb **IPOPT**;
-- mateixos límits de volant i pedal que l'entorn, i mateixa sortida.
+## El problema de temps mínim
 
-Cada solució es torna a conduir al simulador en finestres d'un segon per comprovar que és realista: la diferència mediana és d'1 a 5 cm.
+La variable independent és la distància $s$, no el temps. Si $\dot s$ és la velocitat d'avanç sobre la línia central:
 
-<Callout title="Òptima, amb matisos">És un òptim local. A Montmeló, altres punts de partida donen la mateixa volta amb 0,02 s de diferència. A més, l'optimitzador mou els actuadors de manera contínua i l'agent a 25 Hz.</Callout>
+$$
+\dot s = \frac{v_x\cos e - v_y \sin e}{1 - n\,\kappa(s)}
+$$
+
+on $n$ és la desviació lateral i $e$ l'error d'orientació. Aleshores busquem
+
+$$
+\begin{aligned}
+\min_{z,\,u} \quad & \int_0^{S} \frac{ds}{\dot s} \\
+\text{subjecte a} \quad & \frac{dz}{ds} = \frac{f(z,u)}{\dot s} \\
+& -w_r + m \le n \le w_l - m
+\end{aligned}
+$$
+
+amb l'estat $z = [n, e, v_x, v_y, r, \alpha_f, \alpha_r, \delta, p]$, els límits dels actuadors i un marge $m$ a les vores. S'hi afegeix un petit cost de suavitzat.
+
+## Col·locació directa
+
+No s'integra el sistema pas a pas: els estats en punts intermedis són incògnites i la dinàmica s'imposa com a restricció. [Kelly (2017)](https://epubs.siam.org/doi/10.1137/16M1062569) n'és una bona introducció.
+
+<Collocation />
+
+Faig servir **Radau IIA de dues etapes**, amb punts a $h/3$ i $h$:
+
+$$
+\begin{aligned}
+z_1 &= z_0 + h\left(\tfrac{5}{12} f(z_1) - \tfrac{1}{12} f(z_2)\right) \\
+z_2 &= z_0 + h\left(\tfrac{3}{4} f(z_1) + \tfrac{1}{4} f(z_2)\right)
+\end{aligned}
+$$
+
+El model de quatre rodes està portat a [CasADi](https://web.casadi.org), que dona derivades exactes per diferenciació automàtica, i el programa no lineal el resol [IPOPT](https://coin-or.github.io/Ipopt/), un mètode de punt interior. Coincideix amb el model en JAX fins a 10⁻⁸, llevat del suavitzat de les funcions no derivables.
+
+Cada solució es torna a conduir al simulador en finestres d'un segon: la diferència mediana és d'1 a 5 cm.
+
+<Callout title="Òptima, amb matisos">És un òptim local d'un problema no convex. A Montmeló, altres punts de partida donen la mateixa volta amb 0,02 s de diferència. A més, l'optimitzador mou els actuadors de manera contínua i l'agent a 25 Hz.</Callout>
 
 ## La distància
 
-Mediana sobre les voltes completades en 29 circuits, en els dos sentits:
+Definim la distància relativa com $g = (T_{\text{agent}} - T^*)/T^*$. Mediana sobre les voltes completades en 29 circuits, dos sentits i quatre models, sortint tots a 10 m/s:
 
 | Cotxe | Cotxe fix | Cotxe variable |
 |---|---|---|
@@ -38,20 +70,20 @@ Mediana sobre les voltes completades en 29 circuits, en els dos sentits:
 | massa +10 % | 12,4 % | 14,0 % |
 | mescla | 12,6 % | 14,0 % |
 
-El model de cotxe fix completa moltes menys voltes amb el cotxe canviat, així que les columnes no són del tot comparables.
+La mediana només compta voltes completades. El model de cotxe fix en completa moltes menys amb el cotxe canviat (biaix de supervivència), així que les columnes no són del tot comparables.
 
 ## On es perd el temps
 
 <Image src={volta} alt="Velocitat, traçada i temps perdut a Montmeló" />
 
-La figura és d'un model intermedi. A dalt, la velocitat; al mig, la traçada; a baix, el temps perdut acumulat. En el conjunt de circuits, amb el cotxe nominal:
+La figura és d'un model intermedi. A dalt, la velocitat; al mig, la traçada; a baix, el temps perdut acumulat. Al conjunt de circuits, amb el cotxe nominal:
 
 - un 56-58 % es perd als revolts, un 22-26 % frenant i un 19-20 % a la resta;
 - als revolts lents, la velocitat mínima és el 82-83 % de l'òptima;
 - la velocitat punta es queda en 62-68 m/s;
-- el cotxe passa el 95 % de la volta a menys de 2,8 m del centre. L'òptima arriba a 6,4 m.
+- el 95 % de la volta passa a menys de 2,8 m del centre; l'òptima arriba a 6,4 m.
 
-Per saber quant pesa cada cosa, vaig posar les mateixes restriccions a l'optimitzador:
+Per posar preu a cada hàbit, vaig imposar les mateixes restriccions a l'optimitzador:
 
 | L'òptima amb | és més lenta un |
 |---|---|
@@ -62,15 +94,17 @@ Per saber quant pesa cada cosa, vaig posar les mateixes restriccions a l'optimit
 
 Fins i tot amb aquestes limitacions, l'agent és un 6-8 % més lent.
 
-## Dues hipòtesis
+## Hipòtesis i experiments
 
-**Penalitzo massa el derrapatge?** Vaig pujar el llindar de 0,12 a 0,25 rad. Gairebé no canvia res. No era això.
+Cada variant canvia **una sola cosa** i es compara en voltes aparellades: mateix circuit, sentit, plec i llavor.
 
-**Veu massa poc?** Passar de 192 a 312 m de curvatura sí que ajuda: més velocitat punta (de 64,8 a 67,0 m/s) i fins a uns 1,3 punts menys de distància. Però la traçada continua estreta.
+**Penalitzo massa el derrapatge?** El pneumàtic fa el pic cap a 0,17 rad i la recompensa penalitza per sobre de 0,12. Vaig pujar el llindar a 0,25 rad: gairebé no canvia res.
+
+**Veu massa poc?** Passar de 192 a 312 m de curvatura sí que ajuda: la velocitat punta mediana va de 64,8 a 67,0 m/s i tres de quatre models retallen entre 0,7 i 1,7 punts.
 
 ## El misteri de la traçada
 
-L'òptima fa el clàssic fora, dins, fora fent servir tot l'ample. L'agent dibuixa la mateixa forma, però a menys de la meitat de mida.
+L'òptima fa el clàssic fora, dins, fora fent servir tot l'ample: 0,73, 0,98 i 0,73 de la semiamplada. L'agent dibuixa la mateixa forma a menys de la meitat de mida: 0,19, 0,42 i 0,17.
 
 | Sospita | Prova | Resultat |
 |---|---|---|
@@ -80,4 +114,12 @@ L'òptima fa el clàssic fora, dins, fora fent servir tot l'ample. L'agent dibui
 | Xarxa petita | 3 capes de 512 | en part: 52 % de l'ample |
 | Poca exploració | triplicar l'entropia | no es va poder provar: el soroll va divergir |
 
-La **xarxa més gran** és el millor canvi que havia trobat: 3 punts menys de distància, més ràpida en les 195 voltes comparables i 221 voltes completades de 232. Però continua fent servir només la meitat de la pista. **Encara no ho tinc explicat del tot.**
+La **xarxa més gran** va ser un canvi clar: 3 punts menys de distància, més ràpida en les 195 voltes comparables i 221 voltes completades de 232. Però continua fent servir només la meitat de la pista. **Encara no ho tinc explicat del tot.**
+
+
+## Referències i eines
+
+- Kelly, M., *An Introduction to Trajectory Optimization*, SIAM Review 59(4): [Kelly (2017)](https://epubs.siam.org/doi/10.1137/16M1062569)
+- Andersson et al., *CasADi*, Mathematical Programming Computation, 2019
+- Wächter i Biegler, *On the implementation of an interior-point filter line-search algorithm*, Mathematical Programming, 2006
+- Eines: [CasADi](https://web.casadi.org), [IPOPT](https://coin-or.github.io/Ipopt/), [JAX](https://docs.jax.dev)

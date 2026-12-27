@@ -66,3 +66,10 @@ body, header, nav, footer, time, .meta, .topics, .brand, .badge, .byline, .filte
 pre, code, pre code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
 .series { border: 1px solid var(--line); border-radius: 12px; padding: .8rem 1rem; margin: 1.5rem 0; font-size: .9rem; } .series ol { margin: .4rem 0 0; padding-left: 1.2rem; }
 article table { display: block; overflow-x: auto; border-collapse: collapse; font-size: .9rem; } article th, article td { border-bottom: 1px solid var(--line); padding: .35rem .6rem; text-align: left; }
+.diag { margin: 1.8rem auto; max-width: 30rem; text-align: center; } .diag svg { width: 100%; height: auto; font-family: 'Bai Jamjuree', system-ui, sans-serif; }
+.diag figcaption { font-size: .85rem; opacity: .75; margin-top: .5rem; }
+.diag .b { fill: none; stroke: currentColor; stroke-width: 1.4; } .diag .hl { fill: #257de022; stroke: #257de0; }
+.diag .t { fill: currentColor; font-size: 14px; font-weight: 700; text-anchor: middle; } .diag .s { fill: currentColor; font-size: 12px; text-anchor: middle; }
+.diag .l { fill: none; stroke: currentColor; stroke-width: 1.4; } .diag .dash { stroke-dasharray: 5 5; }
+.diag .dot { fill: #f47230; } .diag .w { fill: currentColor; }
+.katex-display { overflow-x: auto; overflow-y: hidden; }

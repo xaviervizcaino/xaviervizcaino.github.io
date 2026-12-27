@@ -8,75 +8,176 @@ series: "RacerRL"
 part: 1
 ---
 
-import pista from '../../../assets/racerl/montmelo.png';
 import { Image } from 'astro:assets';
+import pista from '../../../assets/racerl/montmelo.png';
+import pneumatic from '../../../assets/racerl/pneumatic.png';
+import AgentLoop from '../../../components/racer/AgentLoop.astro';
+import PPOLoop from '../../../components/racer/PPOLoop.astro';
+import Vehicles from '../../../components/racer/Vehicles.astro';
+import Frenet from '../../../components/racer/Frenet.astro';
 
-Pot un agent aprendre a anar ràpid en un circuit? I en un que no ha vist mai? RacerRL és el meu projecte per respondre-ho. El projecte **continua obert** i els resultats són provisionals, però el camí ja dona per a una sèrie.
+
+Pot un agent aprendre a anar ràpid en un circuit? I en un que no ha vist mai? RacerRL és el meu projecte per respondre-ho. El projecte **continua obert** i els resultats són provisionals.
+
+La idea d'aprendre a competir amb aprenentatge per reforç té precedents forts: [Fuchs et al. (2021)](https://arxiv.org/abs/2008.07971) van superar temps humans a Gran Turismo Sport, i [GT Sophy](https://www.nature.com/articles/s41586-021-04357-7) va guanyar els millors pilots del joc. Aquí l'escala és la d'un projecte personal, amb un simulador propi i una sola GPU.
+
+## El problema com a RL
+
+En aprenentatge per reforç, un **agent** interactua amb un **entorn** en passos discrets. A cada pas observa $o_t$, tria una acció $a_t \sim \pi_\theta(\cdot \mid o_t)$ i rep una recompensa $r_t$.
+
+<AgentLoop />
+
+L'objectiu és trobar els paràmetres $\theta$ que maximitzen el retorn descomptat esperat:
+
+$$
+J(\theta) = \mathbb{E}_{\pi_\theta}\left[\sum_{t=0}^{T} \gamma^t r_t\right]
+$$
+
+Formalment és un procés de decisió de Markov. Més endavant, quan el cotxe canvia sense que l'agent ho sàpiga, passa a ser parcialment observable.
 
 ## Per què un simulador propi
 
-L'aprenentatge per reforç necessita molts intents. Per això el simulador està escrit en **JAX**: l'entorn són funcions pures, `reset(key)` i `step(state, action)`, que es compilen i s'executen milers de vegades en paral·lel a la GPU. L'entrenament també, així que les dades no han de sortir de la targeta.
+RL sense model necessita centenars de milions d'interaccions. El simulador està escrit en [JAX](https://docs.jax.dev): l'entorn són funcions pures, `reset(key)` i `step(state, action)`, que es compilen i es vectoritzen. Entorn i entrenament viuen a la GPU, sense còpies cap a la CPU.
 
-Amb una RTX 3060 Ti i 4.096 entorns faig prop d'un milió de passos per segon. A 25 decisions per segon, 200 milions de passos són uns 93 dies de conducció en tres minuts i mig.
+Amb una RTX 3060 Ti i 4.096 entorns faig prop d'un milió de passos per segon. A 25 Hz, 200 milions de passos són uns 93 dies de conducció en tres minuts i mig. Tot s'executa amb [Docker](https://docs.docker.com).
 
-## La física
+## La dinàmica del vehicle
 
-El primer model és el **model de bicicleta dinàmic**: cada eix és una sola roda i el cotxe té tres graus de llibertat. L'estat és
+El primer model és el **de bicicleta dinàmic**: cada eix es redueix a una roda. L'estat i el control són
 
 $$
-x = [X,\ Y,\ \psi,\ v_x,\ v_y,\ r,\ \alpha_f,\ \alpha_r]
+x = [X,\ Y,\ \psi,\ v_x,\ v_y,\ r,\ \alpha_f,\ \alpha_r], \qquad u = [\delta,\ p]
 $$
 
-posició, orientació, velocitats, velocitat de gir i angles de deriva davant i darrere. El control és volant $\delta$ i pedal (positiu accelera, negatiu frena).
+<Vehicles />
 
-El model inclou:
+Les equacions del moviment en els eixos del cotxe són
 
-- **Pneumàtics Pacejka** amb el·lipse de fricció: el que gastes frenant no ho tens per girar.
-- **Longitud de relaxació**: la força del pneumàtic no apareix a l'instant.
-- **Transferència de càrrega** longitudinal, **aerodinàmica** i un motor i frens simples.
-- A molt baixa velocitat es barreja amb un model cinemàtic, per evitar singularitats.
+$$
+\begin{aligned}
+m(\dot v_x - v_y r) &= F_{xf}\cos\delta - F_{yf}\sin\delta + F_{xr} - F_{res} \\
+m(\dot v_y + v_x r) &= F_{yf}\cos\delta + F_{xf}\sin\delta + F_{yr} \\
+I_z \dot r &= a\,(F_{yf}\cos\delta + F_{xf}\sin\delta) - b\,F_{yr}
+\end{aligned}
+$$
 
-La integració és Runge-Kutta d'ordre 4 cada 5 ms; l'agent decideix cada 40 ms.
+on $a$ i $b$ són les distàncies del centre de gravetat als eixos i $F_{res}$ suma aerodinàmica i rodolament.
+
+### Pneumàtics
+
+La força lateral segueix la **fórmula màgica de Pacejka**:
+
+$$
+F_{y} = \mu(F_z)\,F_z \sin\Big(C \arctan\big(B\alpha - E\,(B\alpha - \arctan B\alpha)\big)\Big)
+$$
+
+amb una fricció que baixa quan puja la càrrega, $\mu(F_z) = \mu_0\,[1 - k\,(F_z/F_{z0} - 1)]$. La força longitudinal gasta part del mateix pressupost, l'**el·lipse de fricció**:
+
+$$
+\left(\frac{F_x}{\mu F_z}\right)^2 + \left(\frac{F_y}{\mu F_z}\right)^2 \le 1
+$$
+
+<Image src={pneumatic} alt="Corbes de força lateral per a tres càrregues i el·lipse de fricció" />
+
+Els angles de deriva no responen a l'instant: $\dot\alpha' = (v_x/\sigma)(\alpha - \alpha')$, on $\sigma$ és la longitud de relaxació.
+
+### Càrregues, motor i integració
+
+La càrrega de cada eix inclou la transferència longitudinal i la càrrega aerodinàmica:
+
+$$
+F_{zf} = \frac{m g\, b}{L} - \frac{m a_x h}{L} + D_f, \qquad F_{zr} = \frac{m g\, a}{L} + \frac{m a_x h}{L} + D_r
+$$
+
+El motor és de tracció posterior, limitat per força i potència. A molt baixa velocitat el model es barreja amb un de cinemàtic per evitar singularitats. La integració és Runge-Kutta d'ordre 4 cada 5 ms i l'agent decideix cada 40 ms.
+
+| Paràmetre del cotxe GT | Valor |
+|---|---|
+| Massa / inèrcia en guinyada | 1.300 kg / 1.900 kg·m² |
+| Potència màxima | 400 kW |
+| $C_dA$ / $C_lA$ | 0,70 / 1,20 m² |
+| $\mu_0$ | 1,5 |
 
 ## La pista
 
-El primer circuit és Montmeló, de la base [TUMFTM racetrack-database](https://github.com/TUMFTM/racetrack-database) (LGPL-3.0). La línia central es remostreja amb un spline periòdic i es precalculen orientació, curvatura i amplades. El cotxe es localitza en coordenades de Frenet: distància recorreguda $s$ i desviació lateral $n$.
+El primer circuit és Montmeló, de [TUMFTM racetrack-database](https://github.com/TUMFTM/racetrack-database) (LGPL-3.0). La línia central es remostreja amb un spline periòdic i es precalculen orientació, curvatura i amplades.
 
 <Image src={pista} alt="Traçat de Montmeló i curvatura al llarg de la volta" />
 
-## Què veu i què fa l'agent
+El cotxe es localitza en coordenades de Frenet, que fan que el problema sigui semblant a qualsevol circuit:
 
-L'observació són **36 valors**: l'estat del cotxe, l'error lateral i d'orientació, la distància a les dues vores i la curvatura en 25 punts, un cada 8 metres. És a dir, veu uns 200 metres endavant.
+<Frenet />
 
-L'acció són dos números, volant i pedal, amb límits de velocitat de canvi. L'episodi s'acaba si surt de la pista, va al revés, fa un trompo, completa la volta o arriba al límit de passos.
+## Observació i acció
+
+L'observació són **36 valors**, escalats a ordre 1:
+
+| Grup | Valors |
+|---|---|
+| Velocitats $v_x, v_y, r$ | 3 |
+| Volant i pedal actuals | 2 |
+| Derives $\alpha_f, \alpha_r$ | 2 |
+| Desviació, orientació, distància a les vores | 4 |
+| Curvatura en 25 punts, cada 8 m | 25 |
+
+L'acció són volant i pedal, amb límits de velocitat de canvi. L'episodi s'acaba si surt de la pista, va al revés, fa un trompo, completa la volta o arriba al límit de passos.
 
 ## La recompensa
 
 $$
-r = 0.1\,\Delta s - 0.02\,\dot\delta^2 - 0.005\,\dot p^2 - \max(|\beta| - 0.12,\ 0)^2 - c_{\text{final}}
+r_t = 0.1\,\Delta s - 0.02\,\dot\delta^2 - 0.005\,\dot p^2 - \max(|\beta| - 0.12,\ 0)^2 - c_{\text{final}}
 $$
 
-On $\Delta s$ és l'avanç, $\dot\delta$ i $\dot p$ els canvis de volant i pedal, $\beta$ l'angle de derrapatge del cotxe i $c_{\text{final}}$ la penalització per acabar malament.
+$\Delta s$ és l'avanç sobre la línia central, $\beta$ l'angle de derrapatge i $c_{\text{final}}$ la penalització per acabar malament.
 
 <Callout title="La primera trampa">Sense la penalització de derrapatge, l'agent aprenia a frenar a les forquetes lliscant fins a quedar-se parat.</Callout>
 
-## L'algorisme
+## L'algorisme: PPO
 
-**PPO** escrit en JAX, amb GAE i un Adam propi, sense llibreries d'entrenament. L'actor i el crític són xarxes de dues capes de 256.
+Faig servir [PPO](https://arxiv.org/abs/1707.06347), un mètode actor-crític. L'**actor** és la política (una gaussiana sobre volant i pedal) i el **crític** estima el valor $V_\phi(o)$. Està escrit directament en JAX, amb un [Adam](https://arxiv.org/abs/1412.6980) propi.
 
-| Paràmetre | Valor |
+<PPOLoop />
+
+L'avantatge de cada acció s'estima amb [GAE](https://arxiv.org/abs/1506.02438):
+
+$$
+\delta_t = r_t + \gamma V(o_{t+1}) - V(o_t), \qquad \hat A_t = \sum_{l \ge 0} (\gamma\lambda)^l\, \delta_{t+l}
+$$
+
+PPO evita canvis massa grans de la política retallant el quocient $\rho_t = \pi_\theta(a_t|o_t) / \pi_{\theta_{old}}(a_t|o_t)$:
+
+$$
+\begin{aligned}
+L_{clip} &= -\hat{\mathbb{E}}\big[\min(\rho_t \hat A_t,\ \text{clip}(\rho_t, 1\pm\epsilon)\,\hat A_t)\big] \\
+L &= L_{clip} + \tfrac{c_v}{2}(V_\phi - R_t)^2 - c_e\, H[\pi_\theta]
+\end{aligned}
+$$
+
+| Hiperparàmetre | Valor |
 |---|---|
-| Entorns × passos per actualització | 4.096 × 128 |
-| Ritme d'aprenentatge | 3·10⁻⁴, baixant al 10 % |
-| γ / λ | 0,995 / 0,95 |
-| Retall de PPO | 0,2 |
-| Entropia | 0,003 |
+| Entorns × passos | 4.096 × 128 = 524.288 |
 | Èpoques / minilots | 4 / 32 |
+| Ritme d'aprenentatge | 3·10⁻⁴, lineal fins al 10 % |
+| $\gamma$ / $\lambda$ / $\epsilon$ | 0,995 / 0,95 / 0,2 |
+| $c_v$ / $c_e$ | 0,5 / 0,003 |
+| Norma màxima del gradient | 0,5 |
+| Xarxa inicial | 2 capes de 256, tanh |
 
-Amb γ = 0,995 a 25 Hz, l'horitzó efectiu és d'uns 8 segons: prou per veure venir una frenada.
+Amb $\gamma = 0{,}995$ a 25 Hz, l'horitzó efectiu $1/(1-\gamma)$ és d'uns 8 segons: prou per veure venir una frenada.
 
 ## El primer resultat
 
-Amb un cotxe tipus GT i 600 milions de passos: una volta a Montmeló de **125,0 s** des de parat, a uns 1,4 g laterals.
+Amb el cotxe GT i 600 milions de passos: **125,0 s** a Montmeló des de parat, a uns 1,4 g laterals.
 
-No era una bona volta. La traçada serpentejava uns ±4 m i el pedal era molt nerviós. Però completava, i ja es podia fer la pregunta interessant: **què passa en un circuit que no ha vist mai?**
+No era una bona volta. La traçada serpentejava uns ±4 m i el pedal era molt nerviós. A més, el límit de temps es tractava com un final d'episodi, sense *bootstrap*, una simplificació coneguda. Però completava, i ja es podia preguntar: **què passa en un circuit que no ha vist mai?**
+
+
+## Referències i eines
+
+- Schulman et al., *Proximal Policy Optimization Algorithms*: [PPO](https://arxiv.org/abs/1707.06347)
+- Schulman et al., *High-Dimensional Continuous Control Using GAE*: [GAE](https://arxiv.org/abs/1506.02438)
+- Kingma i Ba, *Adam*: [Adam](https://arxiv.org/abs/1412.6980)
+- Pacejka, H. B., *Tire and Vehicle Dynamics*, Butterworth-Heinemann
+- Wurman et al. (2022), *Nature*: [GT Sophy](https://www.nature.com/articles/s41586-021-04357-7)
+- [Fuchs et al. (2021)](https://arxiv.org/abs/2008.07971)
+- Eines: [JAX](https://docs.jax.dev), [Docker](https://docs.docker.com), [TUMFTM racetrack-database](https://github.com/TUMFTM/racetrack-database)

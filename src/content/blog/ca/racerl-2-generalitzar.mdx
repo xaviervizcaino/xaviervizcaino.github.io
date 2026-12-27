@@ -8,49 +8,59 @@ series: "RacerRL"
 part: 2
 ---
 
+import { Image } from 'astro:assets';
 import circuits from '../../../assets/racerl/circuits.png';
 import peces from '../../../assets/racerl/peces.png';
-import { Image } from 'astro:assets';
+import transferencia from '../../../assets/racerl/transferencia.png';
+import robustesa from '../../../assets/racerl/robustesa.png';
+import Pieces from '../../../components/racer/Pieces.astro';
+import Vehicles from '../../../components/racer/Vehicles.astro';
 
-Un agent entrenat en un sol circuit el pot memoritzar. Volia que aprengués a **conduir**.
+
+Un agent entrenat en un sol circuit el pot memoritzar. Volia que aprengués a **conduir**. En termes formals: entrenar sobre una distribució de tasques $p(\mathcal{T})$ i avaluar en tasques que no n'han format part.
+
+$$
+\max_\theta\ \mathbb{E}_{\mathcal{T}\sim p_{\text{train}}} \big[J_{\mathcal{T}}(\theta)\big], \qquad \text{mesurat a } \mathcal{T} \sim p_{\text{test}}
+$$
+
+La diferència entre $p_{\text{train}}$ i $p_{\text{test}}$ és el forat de generalització.
 
 ## Primer intent: circuits a l'atzar
 
-Vaig escriure un generador de circuits tancats, reproduïble per llavor, amb dos estils: polígons amb els vèrtexs arrodonits (rectes llargues, forquetes, xicanes) i corbes radials més suaus. Cada episodi tocava un circuit diferent.
+Vaig escriure un generador de circuits tancats, reproduïble per llavor, amb dos estils: polígons amb vèrtexs arrodonits per arcs, i corbes radials $r(\theta)$ amb harmònics suaus. Cada episodi tocava un circuit diferent.
 
-L'examen: els circuits reals de Fórmula 1, en els dos sentits (la versió mirall inclosa).
+L'examen són els circuits reals de Fórmula 1, en els dos sentits.
 
 <Image src={circuits} alt="Els circuits reals de la prova" />
 
-Els traçats venen de TUMFTM (LGPL-3.0) i de [bacinger/f1-circuits](https://github.com/bacinger/f1-circuits) (MIT). Als segons no hi ha amplades, i he suposat 12 m (10 a Mònaco).
+Venen de [TUMFTM racetrack-database](https://github.com/TUMFTM/racetrack-database) (LGPL-3.0) i de [bacinger/f1-circuits](https://github.com/bacinger/f1-circuits) (MIT). Als segons no hi ha amplades, i he suposat 12 m (10 a Mònaco).
 
-El resultat va ser dolent. Vaig fer una segona versió del generador, amb forquetes més tancades:
+El resultat va ser dolent. Una segona versió del generador, amb forquetes més tancades, no ho va arreglar:
 
 | Prova | Generador v1 | Generador v2 |
 |---|---|---|
 | 33 circuits de prova | 27 i 28 voltes | 29 i 27 voltes |
 | 50 voltes en circuits de F1 | 6 i 8 | 11 i 4 |
 
-Són dues llavors per generador. La diferència entre llavors és tan gran com la diferència entre generadors, així que no puc dir que la v2 fos millor. Sovint fallaven al mateix lloc: la primera frenada forta.
+Són dues llavors per generador, i la variació entre llavors és tan gran com l'efecte. Sovint fallaven a la primera frenada forta, fins i tot a velocitats que els circuits inventats també cobrien. La causa d'aquest forat continua oberta.
 
 ## Peces de circuits reals
 
-La idea següent: tallar circuits reals pel mig de les rectes, de manera que cada peça tingui un revolt o una seqüència de revolts, i muntar circuits nous deformant-les:
+La idea següent: tallar circuits reals i recombinar-ne les peces.
 
-- en mirall o al revés;
-- més grans o més petites;
-- amb revolts més oberts, tancats, secs o arrodonits;
-- amb els revolts més junts o més separats.
+<Pieces />
+
+Cada peça es descriu amb curvatura $\kappa(s)$ i amplades. Deformar la curvatura canvia l'angle girat; escalar radi i longitud alhora, no.
 
 <Image src={peces} alt="Circuits construïts amb peces de circuits reals" />
 
-Alguns es creuen, com Suzuka. No passa res: l'entorn només mira la pista local.
+Alguns es creuen, com Suzuka. No passa res: l'entorn només projecta el cotxe localment.
 
-Per no fer trampa, els circuits es divideixen en dues meitats, **A i B**. Un model entrenat amb peces d'una meitat s'avalua sobretot pel que fa amb l'altra, que no ha vist.
+Per evitar contaminació, els circuits es divideixen en dues meitats, **A i B**: una validació creuada de dos plecs. El que interessa és com condueix el model d'A als circuits de B, i al revés.
 
 ## Marges, pianos i relleu
 
-Voltes completades de 58 en circuits reals, mitjana de quatre models:
+Voltes completades de 58, mitjana de quatre models (2 plecs × 2 llavors):
 
 | Entrenament amb peces | Voltes |
 |---|---|
@@ -60,17 +70,41 @@ Voltes completades de 58 en circuits reals, mitjana de quatre models:
 
 El marge obliga a entrenar en una pista més estreta que la de l'examen. Els pianos ajuden, però cal dir que també eixamplen la pista on s'avalua.
 
-Després vaig afegir **relleu**: pendents i canvis de rasant, amb altures reals tretes d'OpenF1. En circuits amb altura, els models entrenats en pla completaven 50 voltes de 58; els entrenats amb relleu, 54. I una sorpresa: els entrenats amb relleu però **sense veure el pendent** en completaven 56. Sembla que importa més haver-ho practicat que veure-ho, tot i que amb quatre models no en faria una llei.
+Després vaig afegir **relleu**, amb altures reals d'[OpenF1](https://openf1.org). El pendent entra com a component de la gravetat i la curvatura vertical $\kappa_v = d^2z/ds^2$ modifica la càrrega normal, aproximadament $g_n \approx g\cos\theta + v^2 \kappa_v$.
 
-## Quatre rodes i un cotxe que canvia
+En circuits amb altura, els models entrenats en pla completaven 50 voltes; els entrenats amb relleu, 54; i els entrenats amb relleu **sense observar el pendent**, 56. Sembla que importa més haver-ho practicat que veure-ho, tot i que quatre models no donen per fer-ne una llei.
 
-El model de bicicleta és massa amable. El vaig substituir per un de **quatre rodes**, amb càrrega per roda, transferència lateral i diferencial. Gira amb un 8-9 % menys d'acceleració lateral.
+## De dues rodes a quatre
 
-A més, cada episodi d'entrenament sorteja un cotxe: adherència, massa, centre de gravetat, rigidesa, potència, frens i aerodinàmica. **L'agent no sap quin li ha tocat.**
+El model de bicicleta és massa amable. El substitut té **quatre rodes**, cadascuna amb la seva càrrega i la seva el·lipse de fricció.
 
-Voltes de 58, conduint sempre el cotxe de quatre rodes:
+<Vehicles />
 
-| Cotxe de prova | Entrenat amb bicicleta | Quatre rodes | Quatre rodes i cotxe variable |
+En un revolt, la càrrega passa de les rodes interiors a les exteriors (aproximació quasiestàtica):
+
+$$
+\Delta F_{z,f} = \frac{\lambda_f\, m\, a_y\, h}{t_f}, \qquad \Delta F_{z,r} = \frac{(1-\lambda_f)\, m\, a_y\, h}{t_r}
+$$
+
+on $\lambda_f$ és la fracció davantera de rigidesa al balanceig i $t$ l'ample de via. I aquí hi ha la clau: com que $\mu$ baixa amb la càrrega, la roda exterior guanya menys del que perd la interior.
+
+<Image src={transferencia} alt="La força màxima de l'eix baixa amb la transferència lateral" />
+
+El diferencial i la diferència de forces entre costats afegeixen moments de guinyada. En conjunt, el cotxe GT gira amb un 8-9 % menys d'acceleració lateral entre 72 i 216 km/h.
+
+| Model | Rodes | Què capta | Ús |
+|---|---|---|---|
+| cinemàtic | 2 | geometria, sense derives | velocitat molt baixa |
+| bicicleta | 2 | derives, transferència longitudinal | primeres fases |
+| quatre rodes | 4 | + transferència lateral i diferencial | fases actuals |
+
+## Un cotxe que canvia
+
+Amb [randomització de domini](https://arxiv.org/abs/1703.06907), cada episodi d'entrenament sorteja el cotxe: cada paràmetre $\phi_i$ (adherència, massa, centre de gravetat, rigidesa, potència, frens, aerodinàmica) es multiplica per un factor uniforme $\mathcal{U}(1-w_i,\ 1+w_i)$. **L'agent no sap quin li ha tocat**, així que ha de trobar una política robusta.
+
+<Image src={robustesa} alt="Voltes completades per cada tipus d'entrenament i cotxe de prova" />
+
+| Cotxe de prova | Entrenat amb bicicleta | Quatre rodes | Cotxe variable |
 |---|---|---|---|
 | nominal | 40,8 | 50,3 | 53,5 |
 | adherència −10 % | 7,8 | 27,8 | 47,0 |
@@ -78,6 +112,14 @@ Voltes de 58, conduint sempre el cotxe de quatre rodes:
 | massa +10 % | 12,3 | 32,8 | 49,3 |
 | mescla de canvis | 4,0 | 18,0 | 42,5 |
 
-El preu de la robustesa és un 1,5 % més lent amb el cotxe nominal. Mònaco continua sent el més difícil.
+Sempre es condueix el cotxe de quatre rodes. El preu de la robustesa és un 1,5 % més de temps amb el cotxe nominal. Els intervals de sorteig són decisions de disseny, no dades mesurades.
 
-Ara l'agent acaba voltes. La pregunta següent és: **són bones?**
+Ara l'agent acaba voltes. La pregunta següent: **són bones?**
+
+
+## Referències i eines
+
+- Tobin et al., *Domain Randomization*: [randomització de domini](https://arxiv.org/abs/1703.06907)
+- Peng et al., *Sim-to-Real Transfer with Dynamics Randomization*: [arXiv:1710.06537](https://arxiv.org/abs/1710.06537)
+- Milliken i Milliken, *Race Car Vehicle Dynamics*, SAE
+- Dades: [TUMFTM racetrack-database](https://github.com/TUMFTM/racetrack-database), [bacinger/f1-circuits](https://github.com/bacinger/f1-circuits), [OpenF1](https://openf1.org)
