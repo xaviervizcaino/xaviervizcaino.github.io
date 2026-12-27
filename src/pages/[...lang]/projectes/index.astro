@@ -1,0 +1,11 @@
+---
+import Base from '../../../layouts/Base.astro';
+import ProjectGrid from '../../../components/ProjectGrid.astro';
+import { langPaths, projectsFor, ui, type Lang } from '../../../i18n';
+export const getStaticPaths = () => langPaths();
+const { lang } = Astro.props as { lang: Lang };
+---
+<Base lang={lang} title={ui[lang].projectsTitle} path="projectes/">
+  <h1>{ui[lang].projectsTitle}</h1>
+  <ProjectGrid lang={lang} projects={await projectsFor(lang)} />
+</Base>

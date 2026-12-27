@@ -1,0 +1,32 @@
+---
+import Base from '../../layouts/Base.astro';
+import PostList from '../../components/PostList.astro';
+import ProjectGrid from '../../components/ProjectGrid.astro';
+import { SITE_TITLE, langPaths, postsFor, projectsFor, topics, url, ui, type Lang } from '../../i18n';
+export const getStaticPaths = () => langPaths();
+const { lang } = Astro.props as { lang: Lang };
+const t = ui[lang];
+const posts = await postsFor(lang);
+const projects = await projectsFor(lang);
+---
+<Base lang={lang}>
+  <section class="hero">
+    <h1>{SITE_TITLE}</h1>
+    <p>{t.tagline}</p>
+    <a class="button" href={url(lang, 'articles/')}>{t.cta} →</a>
+  </section>
+  <h2>{t.topicsTitle}</h2>
+  <div class="grid">
+    {topics.map((k) => (
+      <a class="card" href={url(lang, `temes/${k}/`)}>
+        <strong>{t.topics[k]}</strong>
+        <small>{t.nav}: {posts.filter((p) => p.data.topics.includes(k)).length}</small>
+      </a>
+    ))}
+  </div>
+  <h2>{t.projectsTitle}</h2>
+  <ProjectGrid lang={lang} projects={projects.slice(0, 3)} />
+  <h2>{t.latest}</h2>
+  <PostList lang={lang} posts={posts.slice(0, 5)} />
+  <p><a href={url(lang, 'articles/')}>{t.seeAll} →</a></p>
+</Base>

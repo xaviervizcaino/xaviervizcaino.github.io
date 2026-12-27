@@ -1,0 +1,32 @@
+---
+import Base from '../../../layouts/Base.astro';
+import PostList from '../../../components/PostList.astro';
+import { langPaths, postsFor, types, ui, type Lang } from '../../../i18n';
+export const getStaticPaths = () => langPaths();
+const { lang } = Astro.props as { lang: Lang };
+const t = ui[lang];
+---
+<Base lang={lang} title={t.nav} path="articles/">
+  <h1>{t.nav}</h1>
+  <input class="search" type="search" placeholder={t.search} aria-label={t.search} />
+  <div class="filters">
+    <button data-f="" aria-pressed="true">{t.all}</button>
+    {types.map((k) => <button data-f={k} aria-pressed="false">{t[k]}</button>)}
+  </div>
+  <PostList lang={lang} posts={await postsFor(lang)} />
+</Base>
+<script>
+  const buttons = document.querySelectorAll<HTMLButtonElement>('.filters button');
+  const search = document.querySelector<HTMLInputElement>('.search')!;
+  const norm = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+  let type = '';
+  const apply = () => document.querySelectorAll<HTMLElement>('.posts li').forEach((li) => {
+    li.hidden = (!!type && li.dataset.type !== type) || !norm(li.textContent!).includes(norm(search.value));
+  });
+  search.addEventListener('input', apply);
+  buttons.forEach((b) => b.addEventListener('click', () => {
+    type = b.dataset.f!;
+    buttons.forEach((o) => o.setAttribute('aria-pressed', String(o === b)));
+    apply();
+  }));
+</script>

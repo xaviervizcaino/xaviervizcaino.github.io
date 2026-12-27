@@ -1,0 +1,10 @@
+---
+import Base from '../../layouts/Base.astro';
+import { langPaths, ui, type Lang } from '../../i18n';
+export const getStaticPaths = () => langPaths();
+const { lang } = Astro.props as { lang: Lang };
+---
+<Base lang={lang} title={ui[lang].about} path="about/">
+  <h1>{ui[lang].about}</h1>
+  <p>{ui[lang].aboutText}</p>
+</Base>

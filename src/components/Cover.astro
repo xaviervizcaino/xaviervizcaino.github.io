@@ -1,0 +1,13 @@
+---
+// Portada generada a partir del nom: cada entrada té la seva sense necessitar imatges
+const { seed } = Astro.props as { seed: string };
+let h = [...seed].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7);
+const rnd = () => (h = (h * 1664525 + 1013904223) >>> 0) / 4294967296;
+const hue = Math.floor(rnd() * 360);
+const layers = [3, 5, 4, 2].map((n, i) => Array.from({ length: n }, (_, j) => [50 + i * 100 + rnd() * 20, ((j + 1) * 200) / (n + 1)]));
+---
+<svg class="cover" viewBox="0 0 400 200" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+  <rect width="400" height="200" fill={`hsl(${hue} 45% 22%)`} />
+  {layers.slice(1).flatMap((l, i) => l.flatMap(([x, y]) => layers[i].map(([a, b]) => <line x1={a} y1={b} x2={x} y2={y} stroke={`hsl(${hue} 80% 75%)`} stroke-opacity={(0.08 + rnd() * 0.35).toFixed(2)} />)))}
+  {layers.flat().map(([x, y]) => <circle cx={x} cy={y} r="7" fill={`hsl(${(hue + 40) % 360} 85% 72%)`} />)}
+</svg>

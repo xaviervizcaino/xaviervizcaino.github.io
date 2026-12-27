@@ -1,0 +1,66 @@
+:root { color-scheme: light dark; --bg: light-dark(#fbfaf7, #111317); --fg: light-dark(#1d1f23, #e4e4e0);
+  --muted: light-dark(#666b73, #9aa0a8); --line: light-dark(#e4e1da, #2a2e35); --accent: light-dark(#3b4cca, #9aa8ff); }
+* { box-sizing: border-box; }
+body { margin: 0 auto; max-width: 44rem; padding: 1.25rem; background: var(--bg); color: var(--fg);
+  font: 1.0625rem/1.7 Charter, 'Bitstream Charter', Georgia, serif; }
+header, nav, .meta, footer, time { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .82rem; }
+header { display: flex; justify-content: space-between; flex-wrap: wrap; gap: .5rem; }
+header nav, .langs, .topics, .meta { display: flex; gap: .9rem; flex-wrap: wrap; }
+.brand { font-weight: 700; color: var(--fg); }
+.topics { border-block: 1px solid var(--line); padding: .5rem 0; margin-top: .75rem; }
+a { color: var(--accent); text-underline-offset: 3px; }
+header a, .topics a { text-decoration: none; }
+[aria-current] { font-weight: 700; text-decoration: underline; }
+h1, h2, h3 { line-height: 1.25; }
+.lead, .meta, time, footer { color: var(--muted); }
+.posts { list-style: none; padding: 0; }
+.posts li { padding: 1rem 0; border-bottom: 1px solid var(--line); }
+.posts time { display: block; } .posts a { font-size: 1.2rem; } .posts p { margin: .25rem 0 0; }
+pre { padding: 1rem; overflow-x: auto; border: 1px solid var(--line); border-radius: 6px; font-size: .85rem; }
+@media (prefers-color-scheme: dark) { .astro-code, .astro-code span { color: var(--shiki-dark) !important; background-color: var(--shiki-dark-bg) !important; } }
+img { max-width: 100%; height: auto; }
+.katex-display { overflow-x: auto; overflow-y: hidden; }
+footer { margin-top: 3rem; border-top: 1px solid var(--line); padding-top: 1rem; }
+@media (max-width: 34rem) { .katex-display { font-size: .82em; } }
+body { max-width: 52rem; }
+article, .posts { max-width: 44rem; }
+.hero { padding: 2.5rem 0 1rem; } .hero h1 { font-size: clamp(2rem, 8vw, 3.2rem); margin: 0; } .hero p { font-size: 1.25rem; color: var(--muted); max-width: 34rem; }
+.button { display: inline-block; padding: .6rem 1rem; border: 1px solid var(--accent); border-radius: 6px; text-decoration: none; }
+.grid { display: grid; gap: .8rem; grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); }
+.card { display: flex; flex-direction: column; gap: .4rem; padding: 1rem; border: 1px solid var(--line); border-radius: 8px; text-decoration: none; color: var(--fg); }
+.card:hover { border-color: var(--accent); } .card small, .badge { color: var(--muted); font: .78rem ui-monospace, Menlo, monospace; }
+.filters { display: flex; flex-wrap: wrap; gap: .5rem; }
+.filters button { font: inherit; font-size: .85rem; padding: .25rem .8rem; border: 1px solid var(--line); border-radius: 99px; background: none; color: var(--fg); cursor: pointer; }
+.filters button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
+.toc, .callout { border-left: 3px solid var(--accent); padding: .6rem 1rem; margin: 1.5rem 0; }
+.callout strong { display: block; }
+.badge { display: block; }
+
+/* Estil editorial */
+:root { --bg: light-dark(#fff, #111317); }
+body { font-size: 1.125rem; }
+header, .topics, footer, .badge, .byline, .filters, .search, .pills, .toc, bandit-demo, .card small { font-family: system-ui, -apple-system, 'Segoe UI', sans-serif; }
+header { border-bottom: 1px solid var(--line); padding-bottom: .8rem; font-size: .9rem; }
+.brand { font: 700 1.3rem Charter, Georgia, serif; }
+.hero { border-bottom: 1px solid var(--line); margin-bottom: 1rem; }
+.cover { display: block; border-radius: 6px; width: 100%; }
+.posts li a { display: grid; grid-template-columns: 1fr 9rem; gap: 1.2rem; align-items: center; color: var(--fg); text-decoration: none; }
+.posts li a[href] { font-size: 1rem; } .posts h3 { margin: 0 0 .3rem; font-size: 1.35rem; } .posts p { color: var(--muted); line-height: 1.45; margin: 0 0 .5rem; }
+.posts .cover { aspect-ratio: 4/3; height: auto; }
+.read { margin-inline: auto; max-width: 42rem; font-size: 1.2rem; line-height: 1.75; }
+.read h1 { font-size: clamp(2rem, 7vw, 2.8rem); margin-bottom: .4rem; } .sub { color: var(--muted); margin-top: 0; }
+.byline { display: flex; gap: .8rem; align-items: center; font-size: .85rem; line-height: 1.4; border-block: 1px solid var(--line); padding: .8rem 0; margin-bottom: 1.5rem; }
+.avatar { display: grid; place-items: center; width: 2.6rem; height: 2.6rem; border-radius: 50%; background: var(--accent); color: var(--bg); font-weight: 700; }
+.pills { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: 2.5rem; font-size: .85rem; } .pills a { border: 1px solid var(--line); border-radius: 99px; padding: .2rem .9rem; text-decoration: none; }
+.search { width: 100%; font-size: 1rem; padding: .6rem 1rem; margin-bottom: .8rem; border: 1px solid var(--line); border-radius: 99px; background: var(--bg); color: var(--fg); }
+.progress { position: fixed; top: 0; left: 0; height: 3px; width: 0; background: var(--accent); }
+bandit-demo { display: block; border: 1px solid var(--line); border-radius: 10px; padding: 1rem; font-size: .9rem; margin: 2rem 0; }
+bandit-demo input { display: block; width: 100%; } bandit-demo .arms div { display: flex; gap: .5rem; align-items: center; }
+bandit-demo .arms span { width: 8.5rem; flex: none; } bandit-demo .arms i { height: .8rem; background: var(--accent); border-radius: 3px; }
+bandit-demo button { font: inherit; padding: .4rem 1rem; border-radius: 99px; border: 1px solid var(--accent); background: none; color: var(--accent); }
+@media (max-width: 34rem) { .posts li a { grid-template-columns: 1fr 5.5rem; gap: .8rem; } .posts .cover { aspect-ratio: 1; } .posts h3 { font-size: 1.15rem; } .read { font-size: 1.1rem; } }
+
+/* Tipografia: Bai Jamjuree a tot el text; el codi es manté monoespaiat */
+body, header, nav, footer, time, .meta, .topics, .brand, .badge, .byline, .filters, .search, .pills, .toc, bandit-demo, .card small, button, input { font-family: 'Bai Jamjuree', system-ui, sans-serif; }
+.brand { font-weight: 700; }
+pre, code, pre code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }

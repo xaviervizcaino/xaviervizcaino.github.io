@@ -1,0 +1,17 @@
+---
+import Base from '../../../layouts/Base.astro';
+import PostList from '../../../components/PostList.astro';
+import { langs, topics, postsFor, ui, type Lang, type Topic } from '../../../i18n';
+export function getStaticPaths() {
+  return langs.flatMap((lang) => topics.map((topic) => ({
+    params: { lang: lang === 'ca' ? undefined : lang, topic }, props: { lang },
+  })));
+}
+const { lang } = Astro.props as { lang: Lang };
+const topic = Astro.params.topic as Topic;
+const posts = (await postsFor(lang)).filter((p) => p.data.topics.includes(topic));
+---
+<Base lang={lang} title={ui[lang].topics[topic]} path={`temes/${topic}/`}>
+  <h1>{ui[lang].topics[topic]}</h1>
+  <PostList lang={lang} posts={posts} />
+</Base>

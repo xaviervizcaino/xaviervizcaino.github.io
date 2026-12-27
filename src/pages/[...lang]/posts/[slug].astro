@@ -1,0 +1,41 @@
+---
+import { render } from 'astro:content';
+import Callout from '../../../components/Callout.astro';
+import Cover from '../../../components/Cover.astro';
+import Bandit from '../../../components/Bandit.astro';
+import Base from '../../../layouts/Base.astro';
+import { langs, postsFor, slugOf, url, ui, minutes, SITE_TITLE } from '../../../i18n';
+export async function getStaticPaths() {
+  const byLang = await Promise.all(langs.map(async (lang) => ({ lang, posts: await postsFor(lang) })));
+  return byLang.flatMap(({ lang, posts }) => posts.map((post) => ({
+    params: { lang: lang === 'ca' ? undefined : lang, slug: slugOf(post.id) },
+    props: {
+      lang, post,
+      available: byLang.filter((o) => o.posts.some((p) => slugOf(p.id) === slugOf(post.id))).map((o) => o.lang),
+    },
+  })));
+}
+const { lang, post, available } = Astro.props;
+const { Content, headings } = await render(post);
+const toc = headings.filter((h) => h.depth === 2);
+---
+<Base lang={lang} title={post.data.title} description={post.data.description} path={`posts/${slugOf(post.id)}/`} available={available}>
+  <div class="progress"></div>
+  <article class="read">
+    <h1>{post.data.title}</h1>
+    <p class="sub">{post.data.description}</p>
+    <div class="byline">
+      <span class="avatar">XV</span>
+      <span><b>{SITE_TITLE}</b><br />{minutes(post.body)} {ui[lang].minutes} · {post.data.date.toLocaleDateString(lang, { dateStyle: 'medium' })}</span>
+    </div>
+    <Cover seed={slugOf(post.id)} />
+    {toc.length > 1 && (
+      <details class="toc" open>
+        <summary>{ui[lang].toc}</summary>
+        <ul>{toc.map((h) => <li><a href={`#${h.slug}`}>{h.text}</a></li>)}</ul>
+      </details>
+    )}
+    <Content components={{ Callout, Bandit }} />
+    <p class="pills">{post.data.topics.map((k) => <a href={url(lang, `temes/${k}/`)}>{ui[lang].topics[k]}</a>)}</p>
+  </article>
+</Base>

@@ -1,0 +1,20 @@
+---
+import Cover from './Cover.astro';
+import { ui, url, slugOf, minutes, type Lang } from '../i18n';
+const { lang, posts } = Astro.props as { lang: Lang; posts: any[] };
+---
+{posts.length === 0 && <p>{ui[lang].empty}</p>}
+<ul class="posts">
+  {posts.map((p) => (
+    <li data-type={p.data.type}>
+      <a href={url(lang, `posts/${slugOf(p.id)}/`)}>
+        <div>
+          <h3>{p.data.title}</h3>
+          <p>{p.data.description}</p>
+          <small class="badge">{p.data.date.toLocaleDateString(lang, { dateStyle: 'medium' })} · {minutes(p.body)} {ui[lang].minutes} · {ui[lang][`${p.data.type as 'nota'}One`]}</small>
+        </div>
+        <Cover seed={slugOf(p.id)} />
+      </a>
+    </li>
+  ))}
+</ul>

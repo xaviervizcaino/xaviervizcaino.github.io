@@ -1,0 +1,43 @@
+---
+const { lang = 'ca' } = Astro.props;
+const t = {
+  ca: { run: '100 tirades', reset: 'Reinicia', eps: 'Exploració ε', avg: 'Recompensa mitjana', best: 'millor', arm: 'Braç' },
+  es: { run: '100 tiradas', reset: 'Reiniciar', eps: 'Exploración ε', avg: 'Recompensa media', best: 'mejor', arm: 'Brazo' },
+  en: { run: '100 pulls', reset: 'Reset', eps: 'Exploration ε', avg: 'Average reward', best: 'best', arm: 'Arm' },
+}[lang as 'ca'];
+---
+<bandit-demo data-arm={t.arm} data-best={t.best}>
+  <label>{t.eps}: <output>0.10</output><input type="range" min="0" max="1" step="0.01" value="0.1" /></label>
+  <div class="arms"></div>
+  <p>{t.avg}: <b>–</b></p>
+  <button data-a="run">{t.run}</button> <button data-a="reset">{t.reset}</button>
+</bandit-demo>
+<script>
+  customElements.define('bandit-demo', class extends HTMLElement {
+    connectedCallback() {
+      const probs = [0.3, 0.5, 0.75, 0.4];
+      const input = this.querySelector('input')!;
+      let n: number[], q: number[], total = 0;
+      const draw = () => {
+        const pulls = n.reduce((a, b) => a + b, 0);
+        this.querySelector('.arms')!.innerHTML = probs.map((p, i) =>
+          `<div><span>${this.dataset.arm} ${i + 1}${p === 0.75 ? ` (${this.dataset.best})` : ''}</span><i style="width:${pulls ? (60 * n[i]) / pulls : 0}%"></i><small>${n[i]}</small></div>`).join('');
+        this.querySelector('b')!.textContent = pulls ? (total / pulls).toFixed(3) : '–';
+      };
+      const reset = () => { n = [0, 0, 0, 0]; q = [0, 0, 0, 0]; total = 0; draw(); };
+      input.addEventListener('input', () => { this.querySelector('output')!.textContent = Number(input.value).toFixed(2); });
+      this.querySelector('[data-a=reset]')!.addEventListener('click', reset);
+      this.querySelector('[data-a=run]')!.addEventListener('click', () => {
+        for (let k = 0; k < 100; k++) {
+          const max = Math.max(...q);
+          const ties = q.flatMap((v, i) => (v === max ? [i] : []));
+          const i = Math.random() < Number(input.value) ? Math.floor(Math.random() * 4) : ties[Math.floor(Math.random() * ties.length)];
+          const r = Math.random() < probs[i] ? 1 : 0;
+          n[i]++; q[i] += (r - q[i]) / n[i]; total += r;
+        }
+        draw();
+      });
+      reset();
+    }
+  });
+</script>

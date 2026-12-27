@@ -1,0 +1,22 @@
+---
+import { render } from 'astro:content';
+import Base from '../../../layouts/Base.astro';
+import Callout from '../../../components/Callout.astro';
+import { langs, projectsFor, slugOf, ui } from '../../../i18n';
+export async function getStaticPaths() {
+  const byLang = await Promise.all(langs.map(async (lang) => ({ lang, items: await projectsFor(lang) })));
+  return byLang.flatMap(({ lang, items }) => items.map((item) => ({
+    params: { lang: lang === 'ca' ? undefined : lang, slug: slugOf(item.id) },
+    props: { lang, item, available: byLang.filter((o) => o.items.some((p) => slugOf(p.id) === slugOf(item.id))).map((o) => o.lang) },
+  })));
+}
+const { lang, item, available } = Astro.props;
+const { Content } = await render(item);
+---
+<Base lang={lang} title={item.data.title} description={item.data.description} path={`projectes/${slugOf(item.id)}/`} available={available}>
+  <article>
+    <h1>{item.data.title}</h1>
+    <p class="meta"><span>{item.data.stack.join(' · ')}</span>{item.data.repo && <a href={item.data.repo}>{ui[lang].code} →</a>}</p>
+    <Content components={{ Callout }} />
+  </article>
+</Base>
