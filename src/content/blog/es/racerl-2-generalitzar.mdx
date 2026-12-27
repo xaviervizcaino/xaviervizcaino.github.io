@@ -1,0 +1,123 @@
+---
+title: "Generalizar: el circuito que nunca has visto"
+description: "RacerRL, parte 2: circuitos inventados, piezas de circuitos reales y un coche que cambia."
+date: 2026-12-27
+topics: [rl, xarxes-neuronals]
+type: article
+series: "RacerRL"
+part: 2
+---
+
+import { Image } from 'astro:assets';
+import circuits from '../../../assets/racerl/circuits.png';
+import peces from '../../../assets/racerl/peces.png';
+import transferencia from '../../../assets/racerl/transferencia-es.png';
+import robustesa from '../../../assets/racerl/robustesa-es.png';
+import Pieces from '../../../components/racer/es/Pieces.astro';
+import Vehicles from '../../../components/racer/es/Vehicles.astro';
+
+Un agente entrenado en un solo circuito puede memorizarlo. Quería que aprendiera a **conducir**. En términos formales: entrenar sobre una distribución de tareas $p(\mathcal{T})$ y evaluar en tareas que no han formado parte de ella.
+
+$$
+\max_\theta\ \mathbb{E}_{\mathcal{T}\sim p_{\text{train}}} \big[J_{\mathcal{T}}(\theta)\big], \qquad \text{medido en } \mathcal{T} \sim p_{\text{test}}
+$$
+
+La diferencia entre $p_{\text{train}}$ y $p_{\text{test}}$ es la brecha de generalización.
+
+## Primer intento: circuitos al azar
+
+Escribí un generador de circuitos cerrados, reproducible por semilla, con dos estilos: polígonos con vértices redondeados por arcos, y curvas radiales $r(\theta)$ con armónicos suaves. Cada episodio tocaba un circuito distinto.
+
+El examen son los circuitos reales de Fórmula 1, en los dos sentidos.
+
+<Image src={circuits} alt="Los circuitos reales de la prueba" />
+
+Vienen de [TUMFTM racetrack-database](https://github.com/TUMFTM/racetrack-database) (LGPL-3.0) y de [bacinger/f1-circuits](https://github.com/bacinger/f1-circuits) (MIT). En los segundos no hay anchuras, y he supuesto 12 m (10 en Mónaco).
+
+El resultado fue malo. Una segunda versión del generador, con horquillas más cerradas, no lo arregló:
+
+| Prueba | Generador v1 | Generador v2 |
+|---|---|---|
+| 33 circuitos de prueba | 27 y 28 vueltas | 29 y 27 vueltas |
+| 50 vueltas en circuitos de F1 | 6 y 8 | 11 y 4 |
+
+Son dos semillas por generador, y la variación entre semillas es tan grande como el efecto. A menudo fallaban en la primera frenada fuerte, incluso a velocidades que los circuitos inventados también cubrían. La causa de esta brecha sigue abierta.
+
+## Piezas de circuitos reales
+
+La siguiente idea: cortar circuitos reales y recombinar las piezas.
+
+<Pieces />
+
+Cada pieza se describe con su curvatura $\kappa(s)$ y anchuras. Deformar la curvatura cambia el ángulo girado; escalar radio y longitud a la vez, no.
+
+<Image src={peces} alt="Circuitos construidos con piezas de circuitos reales" />
+
+Algunos se cruzan, como Suzuka. No pasa nada: el entorno solo proyecta el coche localmente.
+
+Para evitar contaminación, los circuitos se dividen en dos mitades, **A y B**: una validación cruzada de dos pliegues. Lo que interesa es cómo conduce el modelo de A en los circuitos de B, y al revés.
+
+## Márgenes, pianos y relieve
+
+Vueltas completadas de 58, media de cuatro modelos (2 pliegues × 2 semillas):
+
+| Entrenamiento con piezas | Vueltas |
+|---|---|
+| base | 33,5 |
+| con margen de seguridad de 1,5 m | 46 |
+| con margen y 1 m de pianos | 54 |
+
+El margen obliga a entrenar en una pista más estrecha que la del examen. Los pianos ayudan, pero hay que decir que también ensanchan la pista donde se evalúa.
+
+Después añadí **relieve**, con alturas reales de [OpenF1](https://openf1.org). La pendiente entra como componente de la gravedad y la curvatura vertical $\kappa_v = d^2z/ds^2$ modifica la carga normal, aproximadamente $g_n \approx g\cos\theta + v^2 \kappa_v$.
+
+En circuitos con altura, los modelos entrenados en llano completaban 50 vueltas; los entrenados con relieve, 54; y los entrenados con relieve **sin observar la pendiente**, 56. Parece que importa más haberlo practicado que verlo, aunque cuatro modelos no dan para hacer una ley.
+
+## De dos ruedas a cuatro
+
+El modelo de bicicleta es demasiado amable. El sustituto tiene **cuatro ruedas**, cada una con su carga y su elipse de fricción.
+
+<Vehicles />
+
+En una curva, la carga pasa de las ruedas interiores a las exteriores (aproximación cuasiestática):
+
+$$
+\Delta F_{z,f} = \frac{\lambda_f\, m\, a_y\, h}{t_f}, \qquad \Delta F_{z,r} = \frac{(1-\lambda_f)\, m\, a_y\, h}{t_r}
+$$
+
+donde $\lambda_f$ es la fracción delantera de rigidez al balanceo y $t$ el ancho de vía. Y aquí está la clave: como $\mu$ baja con la carga, la rueda exterior gana menos de lo que pierde la interior.
+
+<Image src={transferencia} alt="La fuerza máxima del eje baja con la transferencia lateral" />
+
+El diferencial y la diferencia de fuerzas entre lados añaden momentos de guiñada. En conjunto, el coche GT gira con un 8-9 % menos de aceleración lateral entre 72 y 216 km/h.
+
+| Modelo | Ruedas | Qué capta | Uso |
+|---|---|---|---|
+| cinemático | 2 | geometría, sin derivas | velocidad muy baja |
+| bicicleta | 2 | derivas, transferencia longitudinal | primeras fases |
+| cuatro ruedas | 4 | + transferencia lateral y diferencial | fases actuales |
+
+## Un coche que cambia
+
+Con [aleatorización de dominio](https://arxiv.org/abs/1703.06907), cada episodio de entrenamiento sortea el coche: cada parámetro $\phi_i$ (agarre, masa, centro de gravedad, rigidez, potencia, frenos, aerodinámica) se multiplica por un factor uniforme $\mathcal{U}(1-w_i,\ 1+w_i)$. **El agente no sabe cuál le ha tocado**, así que tiene que encontrar una política robusta.
+
+<Image src={robustesa} alt="Vueltas completadas por tipo de entrenamiento y coche de prueba" />
+
+| Coche de prueba | Entrenado con bicicleta | Cuatro ruedas | Coche variable |
+|---|---|---|---|
+| nominal | 40,8 | 50,3 | 53,5 |
+| agarre −10 % | 7,8 | 27,8 | 47,0 |
+| agarre −15 % (fuera del rango) | 1,0 | 4,8 | 34,3 |
+| masa +10 % | 12,3 | 32,8 | 49,3 |
+| mezcla de cambios | 4,0 | 18,0 | 42,5 |
+
+Siempre se conduce el coche de cuatro ruedas. El precio de la robustez es un 1,5 % más de tiempo con el coche nominal. Los intervalos de sorteo son decisiones de diseño, no datos medidos.
+
+Ahora el agente termina vueltas. La siguiente pregunta: **¿son buenas?**
+
+## Referencias y herramientas
+
+- Tobin et al., *Domain Randomization*: [arXiv:1703.06907](https://arxiv.org/abs/1703.06907)
+- Peng et al., *Sim-to-Real Transfer with Dynamics Randomization*: [arXiv:1710.06537](https://arxiv.org/abs/1710.06537)
+- Milliken y Milliken, *Race Car Vehicle Dynamics*, SAE
+- Datos: [TUMFTM racetrack-database](https://github.com/TUMFTM/racetrack-database), [bacinger/f1-circuits](https://github.com/bacinger/f1-circuits), [OpenF1](https://openf1.org)

@@ -1,0 +1,117 @@
+---
+title: "El campeonato: practicar, y a correr"
+description: "RacerRL, parte 4: un transformer, meta-aprendizaje y 25 carreras."
+date: 2026-12-27
+topics: [rl, xarxes-neuronals, ia]
+type: article
+series: "RacerRL"
+part: 4
+---
+
+import { Image } from 'astro:assets';
+import campionat from '../../../assets/racerl/campionat-es.png';
+import cursa from '../../../assets/racerl/cursa-es.png';
+import Championship from '../../../components/racer/es/Championship.astro';
+import Transformer from '../../../components/racer/es/Transformer.astro';
+import Reptile from '../../../components/racer/es/Reptile.astro';
+
+La última fase (de momento) imita un fin de semana de carreras: un piloto que llega a un circuito nuevo, practica y corre.
+
+<Championship />
+
+## ¿Qué red?
+
+Comparé seis arquitecturas, con 300 millones de pasos cada una:
+
+| Red | Vueltas (de 58) | Distancia a la óptima |
+|---|---|---|
+| convoluciones + transformer | 54 | 9,4 % |
+| **transformer** | 57 | 10,4 % |
+| 3×512 densa | 54 | 11,7 % |
+| MLP residual (estilo [SimBa](https://arxiv.org/abs/2410.09754)) | 53 | 11,7 % |
+| con historial de estados | 50 | 13,3 % |
+| convoluciones | 54 | 14,5 % |
+
+Me quedé con el [transformer](https://arxiv.org/abs/1706.03762). Con una sola semilla, el orden entre las mejores no es firme.
+
+<Transformer />
+
+La curvatura y la pendiente que vienen son una secuencia. La **autoatención** deja que cada trozo de pista se relacione con los demás y con el estado del coche:
+
+$$
+\text{Attention}(Q,K,V) = \text{softmax}\!\left(\frac{QK^\top}{\sqrt{d_k}}\right)V
+$$
+
+## Un coche de F1 y dos pilotos
+
+Para comparar con tiempos reales creé un coche inspirado en la F1 actual (800 kg, 754 kW). Ajusté agarre, potencia y carga aerodinámica por Gauss-Newton sobre las vueltas de clasificación de ocho circuitos. No son datos de ningún equipo: no hay desgaste, gestión de energía, marchas ni DRS.
+
+Los pilotos generales, A y B, aprenden cada uno con piezas de una mitad de los circuitos y pistas inventadas, durante 600 millones de pasos: unos nueve meses de conducción. Cada circuito lo corre el piloto que **no lo ha visto**. El coche también varía: por ejemplo agarre ±10 %, masa ±12 % y carga aerodinámica ±15 %.
+
+## Aprender a aprender
+
+El **meta-aprendizaje** no busca unos pesos que sean los mejores de media, sino unos desde los que **se aprende deprisa** cada tarea nueva. Si $U^k_{\mathcal{T}}(\theta)$ son $k$ actualizaciones de aprendizaje en la tarea $\mathcal{T}$:
+
+$$
+\max_\theta\ \mathbb{E}_{\mathcal{T}}\Big[J_{\mathcal{T}}\big(U^k_{\mathcal{T}}(\theta)\big)\Big]
+$$
+
+[MAML](https://arxiv.org/abs/1703.03400) lo optimiza derivando a través del aprendizaje. [Reptile](https://arxiv.org/abs/1803.02999) es una alternativa de primer orden, mucho más sencilla: entrena y acércate al resultado.
+
+$$
+\theta \leftarrow \theta + \varepsilon\,\big(\theta' - \theta\big), \qquad \theta' = U^k_{\mathcal{T}}(\theta)
+$$
+
+<Reptile />
+
+Hago 150 meta-pasos con $k = 6$ actualizaciones de PPO; $\varepsilon$ baja linealmente de 0,5 a 0,05.
+
+| Circuito | Práctica normal | Más entrenamiento, sin meta | Meta-aprendido |
+|---|---|---|---|
+| Mónaco | 76,64 s | 76,45 s | 75,74 s |
+| Monza | 83,64 s | 81,42 s | 80,24 s |
+| Shanghái | 95,08 s | 94,09 s | 93,00 s |
+| Singapur | 93,08 s | 92,41 s | 90,60 s |
+
+La columna del medio es el control: el meta-aprendido había entrenado un 79 % más. Del 2,5 % de mejora, aproximadamente la mitad viene de la experiencia extra y la otra mitad del método. A cambio, antes de practicar, el meta-aprendido solo completa vuelta en uno de los cuatro circuitos. Es una sola semilla.
+
+## La práctica y la carrera
+
+Cada circuito tiene tres sesiones (60 actualizaciones, unas 350 horas de conducción), con un ritmo de aprendizaje más bajo y la exploración reabierta con un techo. Después de cada actualización se hace una vuelta de control.
+
+La carrera es con salida parada, distancia completa y el combustible que se va gastando. No hay tráfico. **Las 25 carreras se terminaron.** Este es Montmeló, 66 vueltas:
+
+<Image src={cursa} alt="Tiempo por vuelta en la carrera de Montmeló" />
+
+El tiempo baja sobre todo porque el coche se aligera.
+
+## La clasificación
+
+<Image src={campionat} alt="Distancia a la vuelta óptima por circuito, sin practicar y después de practicar" />
+
+Mediana de los 25 circuitos, vuelta lanzada:
+
+| | contra la óptima | contra la F1 real |
+|---|---|---|
+| sin practicar | +9,3 % | +8,4 % |
+| meta-aprendido y practicado | +3,7 % | +2,5 % |
+
+El mejor es Shanghái (+1,4 % de la óptima) y el peor Mónaco (+13,8 %).
+
+<Callout title="Cuidado con la comparación con la F1">El coche es un modelo, algunos trazados no son el actual, en Las Vegas la clasificación real fue en mojado, no modelo los peraltes y 350 horas de práctica son mucho más que un fin de semana.</Callout>
+
+## Lo que queda
+
+- Entender por qué no aprovecha todo el ancho.
+- Repetir las comparaciones con más semillas.
+- Visualizar al agente conduciendo: de momento la herramienta solo funciona con las redes simples.
+
+Cuando tenga los resultados finales, los explicaré aquí.
+
+## Referencias y herramientas
+
+- Nichol, Achiam y Schulman, *On First-Order Meta-Learning Algorithms*: [Reptile](https://arxiv.org/abs/1803.02999)
+- Finn, Abbeel y Levine, *Model-Agnostic Meta-Learning*: [MAML](https://arxiv.org/abs/1703.03400)
+- Vaswani et al., *Attention Is All You Need*: [transformer](https://arxiv.org/abs/1706.03762)
+- Lee et al., *SimBa*: [SimBa](https://arxiv.org/abs/2410.09754)
+- Datos: [OpenF1](https://openf1.org)

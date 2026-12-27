@@ -1,0 +1,181 @@
+---
+title: "Building a world where crashing is free"
+description: "RacerRL, part 1: the simulator, the environment and the first agent to complete a lap."
+date: 2026-12-27
+topics: [rl]
+type: article
+series: "RacerRL"
+part: 1
+---
+
+import { Image } from 'astro:assets';
+import pista from '../../../assets/racerl/montmelo.png';
+import pneumatic from '../../../assets/racerl/pneumatic-en.png';
+import AgentLoop from '../../../components/racer/en/AgentLoop.astro';
+import PPOLoop from '../../../components/racer/en/PPOLoop.astro';
+import Vehicles from '../../../components/racer/en/Vehicles.astro';
+import Frenet from '../../../components/racer/en/Frenet.astro';
+
+Can an agent learn to drive fast on a race track? And on one it has never seen? RacerRL is my project to answer that. It is **still open** and the results are provisional.
+
+Learning to race with reinforcement learning has strong precedents: [Fuchs et al. (2021)](https://arxiv.org/abs/2008.07971) beat human lap times in Gran Turismo Sport, and [GT Sophy](https://www.nature.com/articles/s41586-021-04357-7) defeated the best players of the game. This is the scale of a personal project, with my own simulator and a single GPU.
+
+## The problem as RL
+
+In reinforcement learning an **agent** interacts with an **environment** in discrete steps. At each step it observes $o_t$, picks an action $a_t \sim \pi_\theta(\cdot \mid o_t)$ and receives a reward $r_t$.
+
+<AgentLoop />
+
+The goal is to find the parameters $\theta$ that maximise the expected discounted return:
+
+$$
+J(\theta) = \mathbb{E}_{\pi_\theta}\left[\sum_{t=0}^{T} \gamma^t r_t\right]
+$$
+
+Formally it is a Markov decision process. Later, when the car changes without the agent knowing, it becomes partially observable.
+
+## Why my own simulator
+
+Model-free RL needs hundreds of millions of interactions. The simulator is written in [JAX](https://docs.jax.dev): the environment is made of pure functions, `reset(key)` and `step(state, action)`, which are compiled and vectorised. Environment and training live on the GPU, with no copies back to the CPU.
+
+With an RTX 3060 Ti and 4,096 environments I get about a million steps per second. At 25 Hz, 200 million steps are some 93 days of driving in three and a half minutes. Everything runs in [Docker](https://docs.docker.com).
+
+## Vehicle dynamics
+
+The first model is the **dynamic bicycle model**: each axle is reduced to one wheel. State and control are
+
+$$
+x = [X,\ Y,\ \psi,\ v_x,\ v_y,\ r,\ \alpha_f,\ \alpha_r], \qquad u = [\delta,\ p]
+$$
+
+<Vehicles />
+
+The equations of motion in the car frame are
+
+$$
+\begin{aligned}
+m(\dot v_x - v_y r) &= F_{xf}\cos\delta - F_{yf}\sin\delta + F_{xr} - F_{res} \\
+m(\dot v_y + v_x r) &= F_{yf}\cos\delta + F_{xf}\sin\delta + F_{yr} \\
+I_z \dot r &= a\,(F_{yf}\cos\delta + F_{xf}\sin\delta) - b\,F_{yr}
+\end{aligned}
+$$
+
+where $a$ and $b$ are the distances from the centre of gravity to the axles and $F_{res}$ adds drag and rolling resistance.
+
+### Tyres
+
+Lateral force follows **Pacejka's magic formula**:
+
+$$
+F_{y} = \mu(F_z)\,F_z \sin\Big(C \arctan\big(B\alpha - E\,(B\alpha - \arctan B\alpha)\big)\Big)
+$$
+
+with a friction coefficient that drops as load grows, $\mu(F_z) = \mu_0\,[1 - k\,(F_z/F_{z0} - 1)]$. Longitudinal force spends part of the same budget, the **friction ellipse**:
+
+$$
+\left(\frac{F_x}{\mu F_z}\right)^2 + \left(\frac{F_y}{\mu F_z}\right)^2 \le 1
+$$
+
+<Image src={pneumatic} alt="Lateral force curves for three loads and the friction ellipse" />
+
+Slip angles do not respond instantly: $\dot\alpha' = (v_x/\sigma)(\alpha - \alpha')$, where $\sigma$ is the relaxation length.
+
+### Loads, engine and integration
+
+The load on each axle includes longitudinal transfer and downforce:
+
+$$
+F_{zf} = \frac{m g\, b}{L} - \frac{m a_x h}{L} + D_f, \qquad F_{zr} = \frac{m g\, a}{L} + \frac{m a_x h}{L} + D_r
+$$
+
+The car is rear-wheel drive, limited by force and power. At very low speed the model blends into a kinematic one to avoid singularities. Integration is fourth-order Runge-Kutta every 5 ms, and the agent decides every 40 ms.
+
+| GT car parameter | Value |
+|---|---|
+| Mass / yaw inertia | 1,300 kg / 1,900 kg·m² |
+| Maximum power | 400 kW |
+| $C_dA$ / $C_lA$ | 0.70 / 1.20 m² |
+| $\mu_0$ | 1.5 |
+
+## The track
+
+The first circuit is Montmeló, from [TUMFTM racetrack-database](https://github.com/TUMFTM/racetrack-database) (LGPL-3.0). The centreline is resampled with a periodic spline, and heading, curvature and widths are precomputed.
+
+<Image src={pista} alt="Montmeló layout and curvature along the lap" />
+
+The car is located in Frenet coordinates, which make the problem look alike on every circuit:
+
+<Frenet />
+
+## Observation and action
+
+The observation has **36 values**, scaled to order 1:
+
+| Group | Values |
+|---|---|
+| Velocities $v_x, v_y, r$ | 3 |
+| Current steering and pedal | 2 |
+| Slip angles $\alpha_f, \alpha_r$ | 2 |
+| Offset, heading, distance to edges | 4 |
+| Curvature at 25 points, every 8 m | 25 |
+
+The action is steering and pedal, with rate limits. The episode ends if the car leaves the track, drives backwards, spins, completes the lap or reaches the step limit.
+
+## The reward
+
+$$
+r_t = 0.1\,\Delta s - 0.02\,\dot\delta^2 - 0.005\,\dot p^2 - \max(|\beta| - 0.12,\ 0)^2 - c_{\text{end}}
+$$
+
+$\Delta s$ is progress along the centreline, $\beta$ the sideslip angle and $c_{\text{end}}$ the penalty for ending badly.
+
+<Callout title="The first trap">Without the sideslip penalty, the agent learned to brake in the hairpins by sliding until it stopped.</Callout>
+
+## The algorithm: PPO
+
+I use [PPO](https://arxiv.org/abs/1707.06347), an actor-critic method. The **actor** is the policy (a Gaussian over steering and pedal) and the **critic** estimates the value $V_\phi(o)$. It is written directly in JAX, with my own [Adam](https://arxiv.org/abs/1412.6980).
+
+<PPOLoop />
+
+The advantage of each action is estimated with [GAE](https://arxiv.org/abs/1506.02438):
+
+$$
+\delta_t = r_t + \gamma V(o_{t+1}) - V(o_t), \qquad \hat A_t = \sum_{l \ge 0} (\gamma\lambda)^l\, \delta_{t+l}
+$$
+
+PPO avoids overly large policy changes by clipping the ratio $\rho_t = \pi_\theta(a_t|o_t) / \pi_{\theta_{old}}(a_t|o_t)$:
+
+$$
+\begin{aligned}
+L_{clip} &= -\hat{\mathbb{E}}\big[\min(\rho_t \hat A_t,\ \text{clip}(\rho_t, 1\pm\epsilon)\,\hat A_t)\big] \\
+L &= L_{clip} + \tfrac{c_v}{2}(V_\phi - R_t)^2 - c_e\, H[\pi_\theta]
+\end{aligned}
+$$
+
+| Hyperparameter | Value |
+|---|---|
+| Environments × steps | 4,096 × 128 = 524,288 |
+| Epochs / minibatches | 4 / 32 |
+| Learning rate | 3·10⁻⁴, linear down to 10% |
+| $\gamma$ / $\lambda$ / $\epsilon$ | 0.995 / 0.95 / 0.2 |
+| $c_v$ / $c_e$ | 0.5 / 0.003 |
+| Maximum gradient norm | 0.5 |
+| Initial network | 2 layers of 256, tanh |
+
+With $\gamma = 0.995$ at 25 Hz, the effective horizon $1/(1-\gamma)$ is about 8 seconds: enough to see a braking zone coming.
+
+## The first result
+
+With the GT car and 600 million steps: **125.0 s** at Montmeló from a standing start, at about 1.4 g lateral.
+
+It was not a good lap. The line wandered about ±4 m and the pedal was very nervous. Also, the time limit was treated as the end of the episode, without bootstrapping, a known simplification. But it completed the lap, and the interesting question could be asked: **what happens on a circuit it has never seen?**
+
+## References and tools
+
+- Schulman et al., *Proximal Policy Optimization Algorithms*: [PPO](https://arxiv.org/abs/1707.06347)
+- Schulman et al., *High-Dimensional Continuous Control Using GAE*: [GAE](https://arxiv.org/abs/1506.02438)
+- Kingma and Ba, *Adam*: [Adam](https://arxiv.org/abs/1412.6980)
+- Pacejka, H. B., *Tire and Vehicle Dynamics*, Butterworth-Heinemann
+- Wurman et al. (2022), *Nature*: [GT Sophy](https://www.nature.com/articles/s41586-021-04357-7)
+- [Fuchs et al. (2021)](https://arxiv.org/abs/2008.07971)
+- Tools: [JAX](https://docs.jax.dev), [Docker](https://docs.docker.com), [TUMFTM racetrack-database](https://github.com/TUMFTM/racetrack-database)

@@ -1,0 +1,123 @@
+---
+title: "¿A qué distancia estamos de la vuelta perfecta?"
+description: "RacerRL, parte 3: calcular la vuelta óptima y averiguar dónde pierde tiempo el agente."
+date: 2026-12-27
+topics: [rl, ia]
+type: article
+series: "RacerRL"
+part: 3
+---
+
+import { Image } from 'astro:assets';
+import volta from '../../../assets/racerl/volta-montmelo.png';
+import Collocation from '../../../components/racer/es/Collocation.astro';
+
+Completar una vuelta no dice nada de su calidad. Hacía falta un referente: la **vuelta óptima** del mismo coche en el mismo circuito, calculada con control óptimo clásico.
+
+El RL y la optimización responden preguntas distintas. El agente aprende una **política** $\pi(o)$ que reacciona con información local. El optimizador calcula una **trayectoria** para un circuito concreto, conociéndolo entero.
+
+## El problema de tiempo mínimo
+
+La variable independiente es la distancia $s$, no el tiempo. Si $\dot s$ es la velocidad de avance sobre la línea central:
+
+$$
+\dot s = \frac{v_x\cos e - v_y \sin e}{1 - n\,\kappa(s)}
+$$
+
+donde $n$ es la desviación lateral y $e$ el error de orientación. Entonces buscamos
+
+$$
+\begin{aligned}
+\min_{z,\,u} \quad & \int_0^{S} \frac{ds}{\dot s} \\
+\text{sujeto a} \quad & \frac{dz}{ds} = \frac{f(z,u)}{\dot s} \\
+& -w_r + m \le n \le w_l - m
+\end{aligned}
+$$
+
+con el estado $z = [n, e, v_x, v_y, r, \alpha_f, \alpha_r, \delta, p]$, los límites de los actuadores y un margen $m$ en los bordes. Se añade un pequeño coste de suavizado.
+
+## Colocación directa
+
+No se integra el sistema paso a paso: los estados en puntos intermedios son incógnitas y la dinámica se impone como restricción. [Kelly (2017)](https://epubs.siam.org/doi/10.1137/16M1062569) es una buena introducción.
+
+<Collocation />
+
+Uso **Radau IIA de dos etapas**, con puntos en $h/3$ y $h$:
+
+$$
+\begin{aligned}
+z_1 &= z_0 + h\left(\tfrac{5}{12} f(z_1) - \tfrac{1}{12} f(z_2)\right) \\
+z_2 &= z_0 + h\left(\tfrac{3}{4} f(z_1) + \tfrac{1}{4} f(z_2)\right)
+\end{aligned}
+$$
+
+El modelo de cuatro ruedas está portado a [CasADi](https://web.casadi.org), que da derivadas exactas por diferenciación automática, y el programa no lineal lo resuelve [IPOPT](https://coin-or.github.io/Ipopt/), un método de punto interior. Coincide con el modelo en JAX hasta 10⁻⁸, salvo el suavizado de las funciones no derivables.
+
+Cada solución se vuelve a conducir en el simulador en ventanas de un segundo: la diferencia mediana es de 1 a 5 cm.
+
+<Callout title="Óptima, con matices">Es un óptimo local de un problema no convexo. En Montmeló, otros puntos de partida dan la misma vuelta con 0,02 s de diferencia. Además, el optimizador mueve los actuadores de forma continua y el agente a 25 Hz.</Callout>
+
+## La distancia
+
+Definimos la distancia relativa como $g = (T_{\text{agent}} - T^*)/T^*$. Mediana sobre las vueltas completadas en 29 circuitos, dos sentidos y cuatro modelos, saliendo todos a 10 m/s:
+
+| Coche | Coche fijo | Coche variable |
+|---|---|---|
+| nominal | 13,1 % | 15,1 % |
+| agarre −10 % | 12,4 % | 14,0 % |
+| agarre −15 % | 12,9 % | 13,9 % |
+| masa +10 % | 12,4 % | 14,0 % |
+| mezcla | 12,6 % | 14,0 % |
+
+La mediana solo cuenta vueltas completadas. El modelo de coche fijo completa muchas menos con el coche cambiado (sesgo de supervivencia), así que las columnas no son del todo comparables.
+
+## Dónde se pierde el tiempo
+
+<Image src={volta} alt="Velocidad, trazada y tiempo perdido en Montmeló" />
+
+La figura es de un modelo intermedio. Arriba, la velocidad; en medio, la trazada; abajo, el tiempo perdido acumulado. En el conjunto de circuitos, con el coche nominal:
+
+- un 56-58 % se pierde en las curvas, un 22-26 % frenando y un 19-20 % en el resto;
+- en las curvas lentas, la velocidad mínima es el 82-83 % de la óptima;
+- la velocidad punta se queda en 62-68 m/s;
+- el 95 % de la vuelta pasa a menos de 2,8 m del centro; la óptima llega a 6,4 m.
+
+Para poner precio a cada hábito, impuse las mismas restricciones al optimizador:
+
+| La óptima con | es más lenta un |
+|---|---|
+| margen de 1,5 m en los bordes | 1,6 % |
+| velocidad limitada a 64 m/s | 1,0 % |
+| máximo 2,7 m desde el centro | 4,2 % |
+| las dos últimas juntas | 5,9 % |
+
+Incluso con estas limitaciones, el agente es un 6-8 % más lento.
+
+## Hipótesis y experimentos
+
+Cada variante cambia **una sola cosa** y se compara en vueltas emparejadas: mismo circuito, sentido, pliegue y semilla.
+
+**¿Penalizo demasiado el derrape?** El neumático hace el pico hacia 0,17 rad y la recompensa penaliza por encima de 0,12. Subí el umbral a 0,25 rad: casi no cambia nada.
+
+**¿Ve demasiado poco?** Pasar de 192 a 312 m de curvatura sí ayuda: la velocidad punta mediana va de 64,8 a 67,0 m/s y tres de cuatro modelos recortan entre 0,7 y 1,7 puntos.
+
+## El misterio de la trazada
+
+La óptima hace el clásico fuera, dentro, fuera usando todo el ancho: 0,73, 0,98 y 0,73 del semiancho. El agente dibuja la misma forma a menos de la mitad de tamaño: 0,19, 0,42 y 0,17.
+
+| Sospecha | Prueba | Resultado |
+|---|---|---|
+| Circuitos desconocidos | mirar los de entrenamiento | no |
+| Margen de entrenamiento | de 0,5 a 2 m | casi no; solo 2 m la estrechan |
+| Demasiada variedad de pistas | entrenar solo en Montmeló | en gran parte no |
+| Red pequeña | 3 capas de 512 | en parte: 52 % del ancho |
+| Poca exploración | triplicar la entropía | no se pudo probar: el ruido divergió |
+
+La **red más grande** fue un cambio claro: 3 puntos menos de distancia, más rápida en las 195 vueltas comparables y 221 vueltas completadas de 232. Pero sigue usando solo la mitad de la pista. **Todavía no lo tengo explicado del todo.**
+
+## Referencias y herramientas
+
+- Kelly, M., *An Introduction to Trajectory Optimization*, SIAM Review 59(4): [Kelly (2017)](https://epubs.siam.org/doi/10.1137/16M1062569)
+- Andersson et al., *CasADi*, Mathematical Programming Computation, 2019
+- Wächter y Biegler, *On the implementation of an interior-point filter line-search algorithm*, Mathematical Programming, 2006
+- Herramientas: [CasADi](https://web.casadi.org), [IPOPT](https://coin-or.github.io/Ipopt/), [JAX](https://docs.jax.dev)

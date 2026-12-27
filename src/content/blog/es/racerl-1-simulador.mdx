@@ -1,0 +1,181 @@
+---
+title: "Construir un mundo donde estrellarse salga gratis"
+description: "RacerRL, parte 1: el simulador, el entorno y el primer agente que completa una vuelta."
+date: 2026-12-27
+topics: [rl]
+type: article
+series: "RacerRL"
+part: 1
+---
+
+import { Image } from 'astro:assets';
+import pista from '../../../assets/racerl/montmelo.png';
+import pneumatic from '../../../assets/racerl/pneumatic-es.png';
+import AgentLoop from '../../../components/racer/es/AgentLoop.astro';
+import PPOLoop from '../../../components/racer/es/PPOLoop.astro';
+import Vehicles from '../../../components/racer/es/Vehicles.astro';
+import Frenet from '../../../components/racer/es/Frenet.astro';
+
+¿Puede un agente aprender a ir rápido en un circuito? ¿Y en uno que no ha visto nunca? RacerRL es mi proyecto para responderlo. El proyecto **sigue abierto** y los resultados son provisionales.
+
+Aprender a competir con aprendizaje por refuerzo tiene precedentes fuertes: [Fuchs et al. (2021)](https://arxiv.org/abs/2008.07971) superaron tiempos humanos en Gran Turismo Sport, y [GT Sophy](https://www.nature.com/articles/s41586-021-04357-7) ganó a los mejores pilotos del juego. Aquí la escala es la de un proyecto personal, con un simulador propio y una sola GPU.
+
+## El problema como RL
+
+En aprendizaje por refuerzo, un **agente** interactúa con un **entorno** en pasos discretos. En cada paso observa $o_t$, elige una acción $a_t \sim \pi_\theta(\cdot \mid o_t)$ y recibe una recompensa $r_t$.
+
+<AgentLoop />
+
+El objetivo es encontrar los parámetros $\theta$ que maximizan el retorno descontado esperado:
+
+$$
+J(\theta) = \mathbb{E}_{\pi_\theta}\left[\sum_{t=0}^{T} \gamma^t r_t\right]
+$$
+
+Formalmente es un proceso de decisión de Markov. Más adelante, cuando el coche cambia sin que el agente lo sepa, pasa a ser parcialmente observable.
+
+## Por qué un simulador propio
+
+El RL sin modelo necesita cientos de millones de interacciones. El simulador está escrito en [JAX](https://docs.jax.dev): el entorno son funciones puras, `reset(key)` y `step(state, action)`, que se compilan y se vectorizan. Entorno y entrenamiento viven en la GPU, sin copias a la CPU.
+
+Con una RTX 3060 Ti y 4.096 entornos hago cerca de un millón de pasos por segundo. A 25 Hz, 200 millones de pasos son unos 93 días de conducción en tres minutos y medio. Todo se ejecuta con [Docker](https://docs.docker.com).
+
+## La dinámica del vehículo
+
+El primer modelo es el **de bicicleta dinámico**: cada eje se reduce a una rueda. El estado y el control son
+
+$$
+x = [X,\ Y,\ \psi,\ v_x,\ v_y,\ r,\ \alpha_f,\ \alpha_r], \qquad u = [\delta,\ p]
+$$
+
+<Vehicles />
+
+Las ecuaciones del movimiento en los ejes del coche son
+
+$$
+\begin{aligned}
+m(\dot v_x - v_y r) &= F_{xf}\cos\delta - F_{yf}\sin\delta + F_{xr} - F_{res} \\
+m(\dot v_y + v_x r) &= F_{yf}\cos\delta + F_{xf}\sin\delta + F_{yr} \\
+I_z \dot r &= a\,(F_{yf}\cos\delta + F_{xf}\sin\delta) - b\,F_{yr}
+\end{aligned}
+$$
+
+donde $a$ y $b$ son las distancias del centro de gravedad a los ejes y $F_{res}$ suma aerodinámica y rodadura.
+
+### Neumáticos
+
+La fuerza lateral sigue la **fórmula mágica de Pacejka**:
+
+$$
+F_{y} = \mu(F_z)\,F_z \sin\Big(C \arctan\big(B\alpha - E\,(B\alpha - \arctan B\alpha)\big)\Big)
+$$
+
+con una fricción que baja cuando sube la carga, $\mu(F_z) = \mu_0\,[1 - k\,(F_z/F_{z0} - 1)]$. La fuerza longitudinal gasta parte del mismo presupuesto, la **elipse de fricción**:
+
+$$
+\left(\frac{F_x}{\mu F_z}\right)^2 + \left(\frac{F_y}{\mu F_z}\right)^2 \le 1
+$$
+
+<Image src={pneumatic} alt="Curvas de fuerza lateral para tres cargas y elipse de fricción" />
+
+Los ángulos de deriva no responden al instante: $\dot\alpha' = (v_x/\sigma)(\alpha - \alpha')$, donde $\sigma$ es la longitud de relajación.
+
+### Cargas, motor e integración
+
+La carga de cada eje incluye la transferencia longitudinal y la carga aerodinámica:
+
+$$
+F_{zf} = \frac{m g\, b}{L} - \frac{m a_x h}{L} + D_f, \qquad F_{zr} = \frac{m g\, a}{L} + \frac{m a_x h}{L} + D_r
+$$
+
+El motor es de tracción trasera, limitado por fuerza y potencia. A muy baja velocidad el modelo se mezcla con uno cinemático para evitar singularidades. La integración es Runge-Kutta de orden 4 cada 5 ms y el agente decide cada 40 ms.
+
+| Parámetro del coche GT | Valor |
+|---|---|
+| Masa / inercia en guiñada | 1.300 kg / 1.900 kg·m² |
+| Potencia máxima | 400 kW |
+| $C_dA$ / $C_lA$ | 0,70 / 1,20 m² |
+| $\mu_0$ | 1,5 |
+
+## La pista
+
+El primer circuito es Montmeló, de [TUMFTM racetrack-database](https://github.com/TUMFTM/racetrack-database) (LGPL-3.0). La línea central se remuestrea con un spline periódico y se precalculan orientación, curvatura y anchuras.
+
+<Image src={pista} alt="Trazado de Montmeló y curvatura a lo largo de la vuelta" />
+
+El coche se localiza en coordenadas de Frenet, que hacen que el problema se parezca en cualquier circuito:
+
+<Frenet />
+
+## Observación y acción
+
+La observación son **36 valores**, escalados a orden 1:
+
+| Grupo | Valores |
+|---|---|
+| Velocidades $v_x, v_y, r$ | 3 |
+| Volante y pedal actuales | 2 |
+| Derivas $\alpha_f, \alpha_r$ | 2 |
+| Desviación, orientación, distancia a los bordes | 4 |
+| Curvatura en 25 puntos, cada 8 m | 25 |
+
+La acción son volante y pedal, con límites de velocidad de cambio. El episodio termina si se sale de la pista, va al revés, hace un trompo, completa la vuelta o llega al límite de pasos.
+
+## La recompensa
+
+$$
+r_t = 0.1\,\Delta s - 0.02\,\dot\delta^2 - 0.005\,\dot p^2 - \max(|\beta| - 0.12,\ 0)^2 - c_{\text{final}}
+$$
+
+$\Delta s$ es el avance sobre la línea central, $\beta$ el ángulo de derrape y $c_{\text{final}}$ la penalización por acabar mal.
+
+<Callout title="La primera trampa">Sin la penalización de derrape, el agente aprendía a frenar en las horquillas deslizando hasta quedarse parado.</Callout>
+
+## El algoritmo: PPO
+
+Uso [PPO](https://arxiv.org/abs/1707.06347), un método actor-crítico. El **actor** es la política (una gaussiana sobre volante y pedal) y el **crítico** estima el valor $V_\phi(o)$. Está escrito directamente en JAX, con un [Adam](https://arxiv.org/abs/1412.6980) propio.
+
+<PPOLoop />
+
+La ventaja de cada acción se estima con [GAE](https://arxiv.org/abs/1506.02438):
+
+$$
+\delta_t = r_t + \gamma V(o_{t+1}) - V(o_t), \qquad \hat A_t = \sum_{l \ge 0} (\gamma\lambda)^l\, \delta_{t+l}
+$$
+
+PPO evita cambios demasiado grandes de la política recortando el cociente $\rho_t = \pi_\theta(a_t|o_t) / \pi_{\theta_{old}}(a_t|o_t)$:
+
+$$
+\begin{aligned}
+L_{clip} &= -\hat{\mathbb{E}}\big[\min(\rho_t \hat A_t,\ \text{clip}(\rho_t, 1\pm\epsilon)\,\hat A_t)\big] \\
+L &= L_{clip} + \tfrac{c_v}{2}(V_\phi - R_t)^2 - c_e\, H[\pi_\theta]
+\end{aligned}
+$$
+
+| Hiperparámetro | Valor |
+|---|---|
+| Entornos × pasos | 4.096 × 128 = 524.288 |
+| Épocas / minilotes | 4 / 32 |
+| Ritmo de aprendizaje | 3·10⁻⁴, lineal hasta el 10 % |
+| $\gamma$ / $\lambda$ / $\epsilon$ | 0,995 / 0,95 / 0,2 |
+| $c_v$ / $c_e$ | 0,5 / 0,003 |
+| Norma máxima del gradiente | 0,5 |
+| Red inicial | 2 capas de 256, tanh |
+
+Con $\gamma = 0{,}995$ a 25 Hz, el horizonte efectivo $1/(1-\gamma)$ es de unos 8 segundos: suficiente para ver venir una frenada.
+
+## El primer resultado
+
+Con el coche GT y 600 millones de pasos: **125,0 s** en Montmeló desde parado, a unos 1,4 g laterales.
+
+No era una buena vuelta. La trazada serpenteaba unos ±4 m y el pedal era muy nervioso. Además, el límite de tiempo se trataba como un final de episodio, sin *bootstrap*, una simplificación conocida. Pero completaba, y ya se podía preguntar: **¿qué pasa en un circuito que no ha visto nunca?**
+
+## Referencias y herramientas
+
+- Schulman et al., *Proximal Policy Optimization Algorithms*: [PPO](https://arxiv.org/abs/1707.06347)
+- Schulman et al., *High-Dimensional Continuous Control Using GAE*: [GAE](https://arxiv.org/abs/1506.02438)
+- Kingma y Ba, *Adam*: [Adam](https://arxiv.org/abs/1412.6980)
+- Pacejka, H. B., *Tire and Vehicle Dynamics*, Butterworth-Heinemann
+- Wurman et al. (2022), *Nature*: [GT Sophy](https://www.nature.com/articles/s41586-021-04357-7)
+- [Fuchs et al. (2021)](https://arxiv.org/abs/2008.07971)
+- Herramientas: [JAX](https://docs.jax.dev), [Docker](https://docs.docker.com), [TUMFTM racetrack-database](https://github.com/TUMFTM/racetrack-database)

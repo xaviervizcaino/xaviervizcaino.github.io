@@ -1,0 +1,117 @@
+---
+title: "The championship: practise, then race"
+description: "RacerRL, part 4: a transformer, meta-learning and 25 races."
+date: 2026-12-27
+topics: [rl, xarxes-neuronals, ia]
+type: article
+series: "RacerRL"
+part: 4
+---
+
+import { Image } from 'astro:assets';
+import campionat from '../../../assets/racerl/campionat-en.png';
+import cursa from '../../../assets/racerl/cursa-en.png';
+import Championship from '../../../components/racer/en/Championship.astro';
+import Transformer from '../../../components/racer/en/Transformer.astro';
+import Reptile from '../../../components/racer/en/Reptile.astro';
+
+The last phase (so far) mimics a race weekend: a driver arrives at a new circuit, practises and races.
+
+<Championship />
+
+## Which network?
+
+I compared six architectures, with 300 million steps each:
+
+| Network | Laps (of 58) | Gap to optimum |
+|---|---|---|
+| convolutions + transformer | 54 | 9.4% |
+| **transformer** | 57 | 10.4% |
+| dense 3×512 | 54 | 11.7% |
+| residual MLP ([SimBa](https://arxiv.org/abs/2410.09754) style) | 53 | 11.7% |
+| with state history | 50 | 13.3% |
+| convolutions | 54 | 14.5% |
+
+I kept the [transformer](https://arxiv.org/abs/1706.03762). With a single seed, the order among the best ones is not firm.
+
+<Transformer />
+
+The upcoming curvature and slope form a sequence. **Self-attention** lets each stretch of track relate to the others and to the car state:
+
+$$
+\text{Attention}(Q,K,V) = \text{softmax}\!\left(\frac{QK^\top}{\sqrt{d_k}}\right)V
+$$
+
+## An F1 car and two drivers
+
+To compare with real times I built a car inspired by current F1 (800 kg, 754 kW). I fitted grip, power and downforce by Gauss-Newton on the qualifying laps of eight circuits. It is not any team's data: no tyre wear, energy management, gears or DRS.
+
+The general drivers, A and B, each learn on pieces from one half of the circuits plus invented tracks, for 600 million steps: about nine months of driving. Each circuit is raced by the driver that **has not seen it**. The car also varies: for example grip ±10%, mass ±12% and downforce ±15%.
+
+## Learning to learn
+
+**Meta-learning** does not look for weights that are best on average, but for weights from which each new task is **learned quickly**. If $U^k_{\mathcal{T}}(\theta)$ are $k$ learning updates on task $\mathcal{T}$:
+
+$$
+\max_\theta\ \mathbb{E}_{\mathcal{T}}\Big[J_{\mathcal{T}}\big(U^k_{\mathcal{T}}(\theta)\big)\Big]
+$$
+
+[MAML](https://arxiv.org/abs/1703.03400) optimises this by differentiating through learning. [Reptile](https://arxiv.org/abs/1803.02999) is a much simpler first-order alternative: train and move towards the result.
+
+$$
+\theta \leftarrow \theta + \varepsilon\,\big(\theta' - \theta\big), \qquad \theta' = U^k_{\mathcal{T}}(\theta)
+$$
+
+<Reptile />
+
+I run 150 meta-steps with $k = 6$ PPO updates; $\varepsilon$ decays linearly from 0.5 to 0.05.
+
+| Circuit | Plain practice | More training, no meta | Meta-learned |
+|---|---|---|---|
+| Monaco | 76.64 s | 76.45 s | 75.74 s |
+| Monza | 83.64 s | 81.42 s | 80.24 s |
+| Shanghai | 95.08 s | 94.09 s | 93.00 s |
+| Singapore | 93.08 s | 92.41 s | 90.60 s |
+
+The middle column is the control: the meta-learned driver had trained 79% more. Of the 2.5% improvement, about half comes from the extra experience and half from the method. In exchange, before practising, the meta-learned driver only completes a lap on one of the four circuits. It is a single seed.
+
+## Practice and race
+
+Each circuit gets three sessions (60 updates, some 350 hours of driving), with a lower learning rate and exploration reopened under a ceiling. After each update there is a check lap.
+
+The race has a standing start, full distance and fuel burning off. There is no traffic. **All 25 races were finished.** This is Montmeló, 66 laps:
+
+<Image src={cursa} alt="Lap times in the Montmeló race" />
+
+Times drop mainly because the car gets lighter.
+
+## The standings
+
+<Image src={campionat} alt="Gap to the optimal lap per circuit, before and after practice" />
+
+Median of the 25 circuits, flying lap:
+
+| | vs optimum | vs real F1 |
+|---|---|---|
+| no practice | +9.3% | +8.4% |
+| meta-learned and practised | +3.7% | +2.5% |
+
+The best is Shanghai (+1.4% over the optimum) and the worst Monaco (+13.8%).
+
+<Callout title="Careful with the F1 comparison">The car is a model, some layouts are not the current ones, the real Las Vegas qualifying was wet, I do not model banking and 350 hours of practice is far more than a weekend.</Callout>
+
+## What is left
+
+- Understand why it does not use the whole width.
+- Repeat the comparisons with more seeds.
+- Visualise the agent driving: for now the tool only works with the simple networks.
+
+When I have the final results, I will explain them here.
+
+## References and tools
+
+- Nichol, Achiam and Schulman, *On First-Order Meta-Learning Algorithms*: [Reptile](https://arxiv.org/abs/1803.02999)
+- Finn, Abbeel and Levine, *Model-Agnostic Meta-Learning*: [MAML](https://arxiv.org/abs/1703.03400)
+- Vaswani et al., *Attention Is All You Need*: [transformer](https://arxiv.org/abs/1706.03762)
+- Lee et al., *SimBa*: [SimBa](https://arxiv.org/abs/2410.09754)
+- Data: [OpenF1](https://openf1.org)

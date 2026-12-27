@@ -1,0 +1,123 @@
+---
+title: "Generalising: the track you have never seen"
+description: "RacerRL, part 2: invented circuits, pieces of real ones and a car that changes."
+date: 2026-12-27
+topics: [rl, xarxes-neuronals]
+type: article
+series: "RacerRL"
+part: 2
+---
+
+import { Image } from 'astro:assets';
+import circuits from '../../../assets/racerl/circuits.png';
+import peces from '../../../assets/racerl/peces.png';
+import transferencia from '../../../assets/racerl/transferencia-en.png';
+import robustesa from '../../../assets/racerl/robustesa-en.png';
+import Pieces from '../../../components/racer/en/Pieces.astro';
+import Vehicles from '../../../components/racer/en/Vehicles.astro';
+
+An agent trained on a single circuit can memorise it. I wanted it to learn to **drive**. Formally: train on a distribution of tasks $p(\mathcal{T})$ and evaluate on tasks that were not part of it.
+
+$$
+\max_\theta\ \mathbb{E}_{\mathcal{T}\sim p_{\text{train}}} \big[J_{\mathcal{T}}(\theta)\big], \qquad \text{measured on } \mathcal{T} \sim p_{\text{test}}
+$$
+
+The difference between $p_{\text{train}}$ and $p_{\text{test}}$ is the generalisation gap.
+
+## First attempt: random circuits
+
+I wrote a seed-reproducible generator of closed circuits with two styles: polygons with vertices rounded by arcs, and radial curves $r(\theta)$ with smooth harmonics. Each episode drew a different circuit.
+
+The exam: the real Formula 1 circuits, in both directions.
+
+<Image src={circuits} alt="The real circuits used for testing" />
+
+They come from [TUMFTM racetrack-database](https://github.com/TUMFTM/racetrack-database) (LGPL-3.0) and [bacinger/f1-circuits](https://github.com/bacinger/f1-circuits) (MIT). The latter have no widths, so I assumed 12 m (10 at Monaco).
+
+The result was poor. A second version of the generator, with tighter hairpins, did not fix it:
+
+| Test | Generator v1 | Generator v2 |
+|---|---|---|
+| 33 test circuits | 27 and 28 laps | 29 and 27 laps |
+| 50 laps on F1 circuits | 6 and 8 | 11 and 4 |
+
+That is two seeds per generator, and the variation between seeds is as large as the effect. They often failed at the first heavy braking point, even at speeds the invented circuits also covered. The cause of this gap is still open.
+
+## Pieces of real circuits
+
+The next idea: cut real circuits and recombine the pieces.
+
+<Pieces />
+
+Each piece is described by its curvature $\kappa(s)$ and widths. Deforming curvature changes the turned angle; scaling radius and length together does not.
+
+<Image src={peces} alt="Circuits built from pieces of real ones" />
+
+Some cross themselves, like Suzuka. That is fine: the environment only projects the car locally.
+
+To avoid contamination, circuits are split into two halves, **A and B**: a two-fold cross-validation. What matters is how the A model drives the B circuits, and vice versa.
+
+## Margins, kerbs and elevation
+
+Laps completed out of 58, mean of four models (2 folds × 2 seeds):
+
+| Training on pieces | Laps |
+|---|---|
+| baseline | 33.5 |
+| with a 1.5 m safety margin | 46 |
+| with margin and 1 m kerbs | 54 |
+
+The margin forces training on a narrower track than the exam. Kerbs help, but it must be said that they also widen the track used for evaluation.
+
+Then I added **elevation**, with real heights from [OpenF1](https://openf1.org). Slope enters as a component of gravity, and vertical curvature $\kappa_v = d^2z/ds^2$ changes the normal load, roughly $g_n \approx g\cos\theta + v^2 \kappa_v$.
+
+On circuits with elevation, models trained on flat ground completed 50 laps; those trained with elevation, 54; and those trained with elevation **without observing the slope**, 56. Having practised it seems to matter more than seeing it, although four models are not enough to make it a law.
+
+## From two wheels to four
+
+The bicycle model is too forgiving. Its replacement has **four wheels**, each with its own load and friction ellipse.
+
+<Vehicles />
+
+In a corner, load moves from the inner to the outer wheels (quasi-static approximation):
+
+$$
+\Delta F_{z,f} = \frac{\lambda_f\, m\, a_y\, h}{t_f}, \qquad \Delta F_{z,r} = \frac{(1-\lambda_f)\, m\, a_y\, h}{t_r}
+$$
+
+where $\lambda_f$ is the front share of roll stiffness and $t$ the track width. This is the key: since $\mu$ falls with load, the outer wheel gains less than the inner one loses.
+
+<Image src={transferencia} alt="Maximum axle force falls with lateral load transfer" />
+
+The differential and the left-right force difference add yaw moments. Overall, the GT car corners with 8-9% less lateral acceleration between 72 and 216 km/h.
+
+| Model | Wheels | What it captures | Use |
+|---|---|---|---|
+| kinematic | 2 | geometry, no slip | very low speed |
+| bicycle | 2 | slip, longitudinal transfer | early phases |
+| four wheels | 4 | + lateral transfer and differential | current phases |
+
+## A car that changes
+
+With [domain randomisation](https://arxiv.org/abs/1703.06907), each training episode draws the car: each parameter $\phi_i$ (grip, mass, centre of gravity, stiffness, power, brakes, aerodynamics) is multiplied by a uniform factor $\mathcal{U}(1-w_i,\ 1+w_i)$. **The agent does not know which one it got**, so it must find a robust policy.
+
+<Image src={robustesa} alt="Laps completed by training type and test car" />
+
+| Test car | Trained on bicycle | Four wheels | Randomised car |
+|---|---|---|---|
+| nominal | 40.8 | 50.3 | 53.5 |
+| grip −10% | 7.8 | 27.8 | 47.0 |
+| grip −15% (outside range) | 1.0 | 4.8 | 34.3 |
+| mass +10% | 12.3 | 32.8 | 49.3 |
+| mixed changes | 4.0 | 18.0 | 42.5 |
+
+The car driven is always the four-wheel one. The price of robustness is 1.5% more lap time with the nominal car. The randomisation ranges are design choices, not measured data.
+
+Now the agent finishes laps. The next question: **are they good ones?**
+
+## References and tools
+
+- Tobin et al., *Domain Randomization*: [arXiv:1703.06907](https://arxiv.org/abs/1703.06907)
+- Peng et al., *Sim-to-Real Transfer with Dynamics Randomization*: [arXiv:1710.06537](https://arxiv.org/abs/1710.06537)
+- Milliken and Milliken, *Race Car Vehicle Dynamics*, SAE
+- Data: [TUMFTM racetrack-database](https://github.com/TUMFTM/racetrack-database), [bacinger/f1-circuits](https://github.com/bacinger/f1-circuits), [OpenF1](https://openf1.org)
