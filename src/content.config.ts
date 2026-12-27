@@ -10,6 +10,8 @@ const blog = defineCollection({
     date: z.coerce.date(),
     topics: z.array(z.enum(['ia', 'xarxes-neuronals', 'rl'])),
     type: z.enum(['article', 'explicacio', 'nota']).default('article'),
+    series: z.string().optional(),
+    part: z.number().optional(),
     draft: z.boolean().default(false),
   }),
 });

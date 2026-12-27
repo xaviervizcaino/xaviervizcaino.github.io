@@ -1,0 +1,82 @@
+---
+title: "Construir un món on estavellar-se surti gratis"
+description: "RacerRL, part 1: el simulador, l'entorn i el primer agent que fa una volta."
+date: 2026-12-27
+topics: [rl]
+type: article
+series: "RacerRL"
+part: 1
+---
+
+import pista from '../../../assets/racerl/montmelo.png';
+import { Image } from 'astro:assets';
+
+Pot un agent aprendre a anar ràpid en un circuit? I en un que no ha vist mai? RacerRL és el meu projecte per respondre-ho. El projecte **continua obert** i els resultats són provisionals, però el camí ja dona per a una sèrie.
+
+## Per què un simulador propi
+
+L'aprenentatge per reforç necessita molts intents. Per això el simulador està escrit en **JAX**: l'entorn són funcions pures, `reset(key)` i `step(state, action)`, que es compilen i s'executen milers de vegades en paral·lel a la GPU. L'entrenament també, així que les dades no han de sortir de la targeta.
+
+Amb una RTX 3060 Ti i 4.096 entorns faig prop d'un milió de passos per segon. A 25 decisions per segon, 200 milions de passos són uns 93 dies de conducció en tres minuts i mig.
+
+## La física
+
+El primer model és el **model de bicicleta dinàmic**: cada eix és una sola roda i el cotxe té tres graus de llibertat. L'estat és
+
+$$
+x = [X,\ Y,\ \psi,\ v_x,\ v_y,\ r,\ \alpha_f,\ \alpha_r]
+$$
+
+posició, orientació, velocitats, velocitat de gir i angles de deriva davant i darrere. El control és volant $\delta$ i pedal (positiu accelera, negatiu frena).
+
+El model inclou:
+
+- **Pneumàtics Pacejka** amb el·lipse de fricció: el que gastes frenant no ho tens per girar.
+- **Longitud de relaxació**: la força del pneumàtic no apareix a l'instant.
+- **Transferència de càrrega** longitudinal, **aerodinàmica** i un motor i frens simples.
+- A molt baixa velocitat es barreja amb un model cinemàtic, per evitar singularitats.
+
+La integració és Runge-Kutta d'ordre 4 cada 5 ms; l'agent decideix cada 40 ms.
+
+## La pista
+
+El primer circuit és Montmeló, de la base [TUMFTM racetrack-database](https://github.com/TUMFTM/racetrack-database) (LGPL-3.0). La línia central es remostreja amb un spline periòdic i es precalculen orientació, curvatura i amplades. El cotxe es localitza en coordenades de Frenet: distància recorreguda $s$ i desviació lateral $n$.
+
+<Image src={pista} alt="Traçat de Montmeló i curvatura al llarg de la volta" />
+
+## Què veu i què fa l'agent
+
+L'observació són **36 valors**: l'estat del cotxe, l'error lateral i d'orientació, la distància a les dues vores i la curvatura en 25 punts, un cada 8 metres. És a dir, veu uns 200 metres endavant.
+
+L'acció són dos números, volant i pedal, amb límits de velocitat de canvi. L'episodi s'acaba si surt de la pista, va al revés, fa un trompo, completa la volta o arriba al límit de passos.
+
+## La recompensa
+
+$$
+r = 0.1\,\Delta s - 0.02\,\dot\delta^2 - 0.005\,\dot p^2 - \max(|\beta| - 0.12,\ 0)^2 - c_{\text{final}}
+$$
+
+On $\Delta s$ és l'avanç, $\dot\delta$ i $\dot p$ els canvis de volant i pedal, $\beta$ l'angle de derrapatge del cotxe i $c_{\text{final}}$ la penalització per acabar malament.
+
+<Callout title="La primera trampa">Sense la penalització de derrapatge, l'agent aprenia a frenar a les forquetes lliscant fins a quedar-se parat.</Callout>
+
+## L'algorisme
+
+**PPO** escrit en JAX, amb GAE i un Adam propi, sense llibreries d'entrenament. L'actor i el crític són xarxes de dues capes de 256.
+
+| Paràmetre | Valor |
+|---|---|
+| Entorns × passos per actualització | 4.096 × 128 |
+| Ritme d'aprenentatge | 3·10⁻⁴, baixant al 10 % |
+| γ / λ | 0,995 / 0,95 |
+| Retall de PPO | 0,2 |
+| Entropia | 0,003 |
+| Èpoques / minilots | 4 / 32 |
+
+Amb γ = 0,995 a 25 Hz, l'horitzó efectiu és d'uns 8 segons: prou per veure venir una frenada.
+
+## El primer resultat
+
+Amb un cotxe tipus GT i 600 milions de passos: una volta a Montmeló de **125,0 s** des de parat, a uns 1,4 g laterals.
+
+No era una bona volta. La traçada serpentejava uns ±4 m i el pedal era molt nerviós. Però completava, i ja es podia fer la pregunta interessant: **què passa en un circuit que no ha vist mai?**

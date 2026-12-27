@@ -25,7 +25,7 @@ export const slugOf = (id: string) => id.split('/').slice(1).join('/');
 
 export async function postsFor(lang: Lang) {
   const all = await getCollection('blog', (p) => p.id.startsWith(`${lang}/`) && (import.meta.env.DEV || !p.data.draft));
-  return all.sort((a, b) => b.data.date.valueOf() - a.data.date.valueOf());
+  return all.sort((a, b) => b.data.date.valueOf() - a.data.date.valueOf() || (b.data.part ?? 0) - (a.data.part ?? 0));
 }
 
 export const types = ['article', 'explicacio', 'nota'] as const;

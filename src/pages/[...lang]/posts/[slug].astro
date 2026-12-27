@@ -17,6 +17,9 @@ export async function getStaticPaths() {
 }
 const { lang, post, available } = Astro.props;
 const { Content, headings } = await render(post);
+const parts = post.data.series
+  ? (await postsFor(lang)).filter((p) => p.data.series === post.data.series).sort((a, b) => (a.data.part ?? 0) - (b.data.part ?? 0))
+  : [];
 const toc = headings.filter((h) => h.depth === 2);
 ---
 <Base lang={lang} title={post.data.title} description={post.data.description} path={`posts/${slugOf(post.id)}/`} available={available}>
@@ -34,6 +37,12 @@ const toc = headings.filter((h) => h.depth === 2);
         <summary>{ui[lang].toc}</summary>
         <ul>{toc.map((h) => <li><a href={`#${h.slug}`}>{h.text}</a></li>)}</ul>
       </details>
+    )}
+    {parts.length > 1 && (
+      <nav class="series">
+        <b>{post.data.series}</b>
+        <ol>{parts.map((p) => <li>{p.id === post.id ? <strong>{p.data.title}</strong> : <a href={url(lang, `posts/${slugOf(p.id)}/`)}>{p.data.title}</a>}</li>)}</ol>
+      </nav>
     )}
     <Content components={{ Callout, Bandit }} />
     <p class="pills">{post.data.topics.map((k) => <a href={url(lang, `temes/${k}/`)}>{ui[lang].topics[k]}</a>)}</p>

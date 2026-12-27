@@ -64,3 +64,5 @@ bandit-demo button { font: inherit; padding: .4rem 1rem; border-radius: 99px; bo
 body, header, nav, footer, time, .meta, .topics, .brand, .badge, .byline, .filters, .search, .pills, .toc, bandit-demo, .card small, button, input { font-family: 'Bai Jamjuree', system-ui, sans-serif; }
 .brand { font-weight: 700; }
 pre, code, pre code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+.series { border: 1px solid var(--line); border-radius: 12px; padding: .8rem 1rem; margin: 1.5rem 0; font-size: .9rem; } .series ol { margin: .4rem 0 0; padding-left: 1.2rem; }
+article table { display: block; overflow-x: auto; border-collapse: collapse; font-size: .9rem; } article th, article td { border-bottom: 1px solid var(--line); padding: .35rem .6rem; text-align: left; }

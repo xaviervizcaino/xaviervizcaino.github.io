@@ -1,0 +1,82 @@
+---
+title: "El campionat: practicar, i a córrer"
+description: "RacerRL, part 4: un transformer, meta-aprenentatge i 25 curses."
+date: 2026-12-27
+topics: [rl, xarxes-neuronals, ia]
+type: article
+series: "RacerRL"
+part: 4
+---
+
+import campionat from '../../../assets/racerl/campionat.png';
+import cursa from '../../../assets/racerl/cursa.png';
+import { Image } from 'astro:assets';
+
+L'última fase (de moment) imita un cap de setmana de curses: un pilot que arriba a un circuit nou, practica i corre.
+
+## Quina xarxa?
+
+Vaig comparar sis arquitectures amb 300 milions de passos cadascuna:
+
+| Xarxa | Voltes (de 58) | Distància a l'òptima |
+|---|---|---|
+| convolucions + transformer | 54 | 9,4 % |
+| **transformer** | 57 | 10,4 % |
+| 3×512 densa | 54 | 11,7 % |
+| MLP residual | 53 | 11,7 % |
+| amb historial d'accions i estats | 50 | 13,3 % |
+| convolucions | 54 | 14,5 % |
+
+Em vaig quedar amb el **transformer**. És petit: la pista que ve es talla en trossos de 4 punts, s'hi afegeix un token amb l'estat del cotxe i hi ha dos blocs d'atenció amb 4 caps. Amb una sola llavor, l'ordre entre les millors no és ferm.
+
+## Un cotxe de F1 i dos pilots
+
+Per comparar amb temps reals vaig crear un cotxe inspirat en la F1 actual. Vaig ajustar adherència, potència i càrrega aerodinàmica amb les voltes de classificació de vuit circuits. No són dades de cap equip: no hi ha desgast, gestió d'energia, marxes ni DRS.
+
+Els pilots generals, A i B, aprenen cadascun amb peces d'una meitat dels circuits (més pistes inventades) durant 600 milions de passos, uns nou mesos de conducció. Cada circuit el corre sempre el pilot que **no l'ha vist**.
+
+## Aprendre a aprendre
+
+Amb **Reptile**, un mètode de meta-aprenentatge, el pilot practica en un circuit d'entrenament i els pesos generals es mouen una mica cap al resultat. Es repeteix 150 vegades. L'objectiu no és ser més ràpid d'entrada, sinó millorar més de pressa.
+
+| Circuit | Pràctica normal | Més entrenament, sense meta | Meta-après |
+|---|---|---|---|
+| Mònaco | 76,64 s | 76,45 s | 75,74 s |
+| Monza | 83,64 s | 81,42 s | 80,24 s |
+| Xangai | 95,08 s | 94,09 s | 93,00 s |
+| Singapur | 93,08 s | 92,41 s | 90,60 s |
+
+La columna del mig és el control: el meta-après havia entrenat un 79 % més. Del 2,5 % de millora, aproximadament la meitat ve de l'experiència extra i l'altra meitat del mètode. A canvi, abans de practicar el pilot meta-après només completa volta en un dels quatre circuits. És una sola llavor.
+
+## Les curses
+
+Cada circuit té tres sessions de pràctica (60 actualitzacions, unes 350 hores de conducció) i després la cursa: sortida parada, distància completa i el combustible que es va gastant. No hi ha trànsit.
+
+**Les 25 curses es van acabar.** Aquest és Montmeló, 66 voltes:
+
+<Image src={cursa} alt="Temps per volta a la cursa de Montmeló" />
+
+El temps baixa sobretot perquè el cotxe s'alleugereix.
+
+## La classificació
+
+<Image src={campionat} alt="Distància a la volta òptima per circuit, sense practicar i després de practicar" />
+
+Mediana dels 25 circuits, volta llançada:
+
+| | contra l'òptima | contra la F1 real |
+|---|---|---|
+| sense practicar | +9,3 % | +8,4 % |
+| meta-après i practicat | +3,7 % | +2,5 % |
+
+El millor és Xangai (+1,4 % de l'òptima) i el pitjor Mònaco (+13,8 %).
+
+<Callout title="Compte amb la comparació amb la F1">El cotxe és un model, alguns traçats no són l'actual, a Las Vegas la classificació real va ser en mullat, no modelo els peralts i 350 hores de pràctica són molt més que un cap de setmana.</Callout>
+
+## El que queda
+
+- Entendre per què no aprofita tot l'ample.
+- Repetir les comparacions amb més llavors.
+- Visualitzar l'agent conduint: de moment l'eina només funciona amb les xarxes simples.
+
+Quan tingui els resultats finals, els explicaré aquí.
