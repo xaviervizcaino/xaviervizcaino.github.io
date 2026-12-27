@@ -7,4 +7,5 @@ const { lang } = Astro.props as { lang: Lang };
 <Base lang={lang} title={ui[lang].about} path="about/">
   <h1>{ui[lang].about}</h1>
   <p>{ui[lang].aboutText}</p>
+  <p><em>{ui[lang].disclaimer}</em></p>
 </Base>
