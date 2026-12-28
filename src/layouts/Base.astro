@@ -5,7 +5,7 @@ import '@fontsource/bai-jamjuree/400-italic.css';
 import '@fontsource/bai-jamjuree/600.css';
 import '@fontsource/bai-jamjuree/700.css';
 import '../styles/global.css';
-import { SITE_TITLE, ui, url, langs, type Lang } from '../i18n';
+import { AUTHOR, ui, url, langs, type Lang } from '../i18n';
 interface Props { lang: Lang; title?: string; description?: string; path?: string; available?: readonly Lang[] }
 const { lang, title, description, path = '', available = langs } = Astro.props;
 const t = ui[lang];
@@ -15,15 +15,15 @@ const t = ui[lang];
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>{title ? `${title} · ${SITE_TITLE}` : SITE_TITLE}</title>
+  <title>{title ? `${title} · ${ui[lang].siteTitle}` : ui[lang].siteTitle}</title>
   <meta name="description" content={description ?? t.tagline} />
   <link rel="canonical" href={new URL(url(lang, path), Astro.site)} />
   {available.map((l) => <link rel="alternate" hreflang={l} href={new URL(url(l, path), Astro.site)} />)}
-  <link rel="alternate" type="application/rss+xml" title={SITE_TITLE} href={url(lang, 'rss.xml')} />
+  <link rel="alternate" type="application/rss+xml" title={ui[lang].siteTitle} href={url(lang, 'rss.xml')} />
 </head>
 <body>
   <header>
-    <a class="brand" href={url(lang)}>{SITE_TITLE}</a>
+    <a class="brand" href={url(lang)}>{ui[lang].siteTitle}</a>
     <nav>
       <a href={url(lang, 'articles/')}>{t.nav}</a>
       <a href={url(lang, 'projectes/')}>{t.projects}</a>
@@ -37,7 +37,7 @@ const t = ui[lang];
     </nav>
   </header>
   <main><slot /></main>
-  <footer>© {new Date().getFullYear()} {SITE_TITLE} · <a href={url(lang, 'rss.xml')}>RSS</a></footer>
+  <footer>© {new Date().getFullYear()} {AUTHOR} · <a href={url(lang, 'rss.xml')}>RSS</a></footer>
 <script>
   addEventListener('scroll', () => {
     const bar = document.querySelector<HTMLElement>('.progress');

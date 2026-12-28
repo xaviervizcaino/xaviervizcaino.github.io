@@ -2,7 +2,7 @@
 import Base from '../../layouts/Base.astro';
 import PostList from '../../components/PostList.astro';
 import ProjectGrid from '../../components/ProjectGrid.astro';
-import { SITE_TITLE, langPaths, postsFor, projectsFor, topics, url, ui, type Lang } from '../../i18n';
+import { langPaths, postsFor, projectsFor, topics, url, ui, type Lang } from '../../i18n';
 export const getStaticPaths = () => langPaths();
 const { lang } = Astro.props as { lang: Lang };
 const t = ui[lang];
@@ -11,7 +11,7 @@ const projects = await projectsFor(lang);
 ---
 <Base lang={lang}>
   <section class="hero">
-    <h1>{SITE_TITLE}</h1>
+    <h1>{t.siteTitle}</h1>
     <p>{t.tagline}</p>
     <a class="button" href={url(lang, 'articles/')}>{t.cta} →</a>
   </section>
