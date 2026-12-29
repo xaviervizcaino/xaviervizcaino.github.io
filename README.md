@@ -5,6 +5,7 @@
 ## Escriure un article
 Crea el fitxer en català a `src/content/blog/ca/nom.md` i les traduccions amb **el mateix nom** a `es/` i `en/`.
 Tipus (`type`): `article`, `explicacio`, `nota`. En fitxers `.mdx` pots fer servir `<Callout title="…">`.
+Normes de redacció: `CLAUDE.md`. `npm run check` les comprova.
 Projectes: `src/content/projects/{ca,es,en}/`.
 Temes: `ia`, `xarxes-neuronals`, `rl`. Amb `draft: true` només es veu en local.
 

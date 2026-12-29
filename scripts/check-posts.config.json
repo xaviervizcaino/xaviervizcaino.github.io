@@ -1,0 +1,19 @@
+{
+  "racerl-1-simulador": {
+    "reason": "Published before the English-only artifact rule: diagrams and figures are translated. English says 'fourth-order' where Catalan and Spanish use the digit 4.",
+    "translatedArtifacts": true,
+    "ignoreNumbers": ["4"]
+  },
+  "racerl-2-generalitzar": {
+    "reason": "Published before the English-only artifact rule: diagrams and figures are translated.",
+    "translatedArtifacts": true
+  },
+  "racerl-3-volta-optima": {
+    "reason": "Published before the English-only artifact rule: diagrams are translated.",
+    "translatedArtifacts": true
+  },
+  "racerl-4-campionat": {
+    "reason": "Published before the English-only artifact rule: diagrams and one figure are translated.",
+    "translatedArtifacts": true
+  }
+}
