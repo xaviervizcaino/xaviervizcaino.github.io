@@ -20,6 +20,13 @@ import Frenet from '../../../components/racer/es/Frenet.astro';
 
 Aprender a competir con aprendizaje por refuerzo tiene precedentes fuertes: [Fuchs et al. (2021)](https://arxiv.org/abs/2008.07971) superaron tiempos humanos en Gran Turismo Sport, y [GT Sophy](https://www.nature.com/articles/s41586-021-04357-7) ganó a los mejores pilotos del juego. Aquí la escala es la de un proyecto personal, con un simulador propio y una sola GPU.
 
+La serie explica **un solo proyecto**, en el orden en que se ha hecho. Cada parte empieza donde acaba la anterior:
+
+1. **El simulador y el primer agente** (esta parte): un coche, un circuito, una vuelta.
+2. [Generalizar](../racerl-2-generalitzar/): muchos circuitos de entrenamiento y un coche que cambia.
+3. [La vuelta óptima](../racerl-3-volta-optima/): cuánto le falta al agente y dónde lo pierde.
+4. [El campeonato](../racerl-4-campionat/): un coche de F1, un piloto general, práctica y carrera.
+
 ## El problema como RL
 
 En aprendizaje por refuerzo, un **agente** interactúa con un **entorno** en pasos discretos. En cada paso observa $o_t$, elige una acción $a_t \sim \pi_\theta(\cdot \mid o_t)$ y recibe una recompensa $r_t$.
@@ -32,7 +39,7 @@ $$
 J(\theta) = \mathbb{E}_{\pi_\theta}\left[\sum_{t=0}^{T} \gamma^t r_t\right]
 $$
 
-Formalmente es un proceso de decisión de Markov. Más adelante, cuando el coche cambia sin que el agente lo sepa, pasa a ser parcialmente observable.
+Formalmente es un proceso de decisión de Markov, pero el agente no ve todo el estado: de la pista, solo recibe los próximos 192 m. Estrictamente, pues, es parcialmente observable, y aún más en la parte 2, cuando el coche cambia sin que él lo sepa.
 
 ## Por qué un simulador propio
 
@@ -76,6 +83,8 @@ $$
 \left(\frac{F_x}{\mu F_z}\right)^2 + \left(\frac{F_y}{\mu F_z}\right)^2 \le 1
 $$
 
+En el código, la fuerza longitudinal tiene prioridad: $F_x$ se limita a $\mu F_z$ y la lateral se multiplica por $\sqrt{1 - (F_x/\mu F_z)^2}$. Como $\mu$ es la misma en las dos direcciones, aquí la elipse es un círculo.
+
 <Image src={pneumatic} alt="Curvas de fuerza lateral para tres cargas y elipse de fricción" />
 
 Los ángulos de deriva no responden al instante: $\dot\alpha' = (v_x/\sigma)(\alpha - \alpha')$, donde $\sigma$ es la longitud de relajación.
@@ -88,18 +97,21 @@ $$
 F_{zf} = \frac{m g\, b}{L} - \frac{m a_x h}{L} + D_f, \qquad F_{zr} = \frac{m g\, a}{L} + \frac{m a_x h}{L} + D_r
 $$
 
-El motor es de tracción trasera, limitado por fuerza y potencia. A muy baja velocidad el modelo se mezcla con uno cinemático para evitar singularidades. La integración es Runge-Kutta de orden 4 cada 5 ms y el agente decide cada 40 ms.
+La aceleración $a_x$ depende de las fuerzas, y las fuerzas de la carga: se resuelve con tres iteraciones de punto fijo. La tracción es trasera, limitada por fuerza y potencia. Entre 3 y 1 m/s el modelo se mezcla con uno cinemático, y por debajo de 1 m/s solo queda este, para evitar singularidades. La integración es Runge-Kutta de orden 4 cada 5 ms y el agente decide cada 40 ms: ocho pasos de física por decisión.
 
 | Parámetro del coche GT | Valor |
 |---|---|
 | Masa / inercia en guiñada | 1.300 kg / 1.900 kg·m² |
 | Potencia máxima | 400 kW |
 | $C_dA$ / $C_lA$ | 0,70 / 1,20 m² |
-| $\mu_0$ | 1,5 |
+| $\mu_0$ / $k$ / $F_{z0}$ | 1,5 / 0,12 / 4.500 N por eje |
+| $B$ / $C$ / $E$ | 11 / 1,35 / −0,5 |
+| Longitud de relajación $\sigma$ | 0,35 m |
+| Batalla / altura del centro de gravedad | 2,80 m / 0,45 m |
 
 ## La pista
 
-El primer circuito es Montmeló, de [TUMFTM racetrack-database](https://github.com/TUMFTM/racetrack-database) (LGPL-3.0). La línea central se remuestrea con un spline periódico y se precalculan orientación, curvatura y anchuras.
+El primer circuito es Montmeló, de [TUMFTM racetrack-database](https://github.com/TUMFTM/racetrack-database) (LGPL-3.0). La línea central se remuestrea con un spline periódico y se precalculan orientación, curvatura y anchuras. La curvatura se filtra un poco para quitarle ruido, un detalle que en la parte 2 resultará importante. De momento la pista es plana y sin pianos.
 
 <Image src={pista} alt="Trazado de Montmeló y curvatura a lo largo de la vuelta" />
 
@@ -119,21 +131,35 @@ La observación son **36 valores**, escalados a orden 1:
 | Desviación, orientación, distancia a los bordes | 4 |
 | Curvatura en 25 puntos, cada 8 m | 25 |
 
-La acción son volante y pedal, con límites de velocidad de cambio. El episodio termina si se sale de la pista, va al revés, hace un trompo, completa la vuelta o llega al límite de pasos.
+La acción son volante y pedal, con límites de velocidad de cambio. El episodio termina si se sale de la pista (el centro del coche a menos de 0,5 m del borde), va al revés o hace un trompo (más de 1 rad de error de orientación), completa la vuelta o llega al límite de pasos.
+
+El agente no aprende en las mismas condiciones en las que se examina:
+
+| | Entrenamiento | Examen |
+|---|---|---|
+| Salida | punto al azar de la vuelta, hasta 1 m del centro y 0,1 rad de desviación, de 0 a 25 m/s | línea de salida, centrado y parado |
+| Acción | sorteada de la política | la media de la política |
+| Duración máxima | 60 s (1.500 pasos) | suficiente para una vuelta entera |
+
+En 60 s no cabe una vuelta a Montmeló. El agente aprende a trozos y no da una entera hasta el examen.
 
 ## La recompensa
 
 $$
-r_t = 0.1\,\Delta s - 0.02\,\dot\delta^2 - 0.005\,\dot p^2 - \max(|\beta| - 0.12,\ 0)^2 - c_{\text{final}}
+\begin{aligned}
+r_t ={} & 0.1\,\Delta s - 0.02\left(\frac{\Delta\delta}{\Delta\delta_{\max}}\right)^2 \\
+& - 0.005\left(\frac{\Delta p}{\Delta p_{\max}}\right)^2 \\
+& - \max(|\beta| - 0.12,\ 0)^2 - c_{\text{final}}
+\end{aligned}
 $$
 
-$\Delta s$ es el avance sobre la línea central, $\beta$ el ángulo de derrape y $c_{\text{final}}$ la penalización por acabar mal.
+$\Delta s$ son los metros avanzados sobre la línea central en un paso. $\Delta\delta$ y $\Delta p$ son los cambios de volante y pedal, divididos por el máximo que permiten los actuadores en 40 ms (1,2 rad/s y 6 s⁻¹). $\beta$ es el ángulo de derrape del coche, en radianes. $c_{\text{final}}$ vale 10 si el episodio acaba mal (fuera de pista, al revés o trompo) y 0 si no: equivale a perder 100 m de avance.
 
 <Callout title="La primera trampa">Sin la penalización de derrape, el agente aprendía a frenar en las horquillas deslizando hasta quedarse parado.</Callout>
 
 ## El algoritmo: PPO
 
-Uso [PPO](https://arxiv.org/abs/1707.06347), un método actor-crítico. El **actor** es la política (una gaussiana sobre volante y pedal) y el **crítico** estima el valor $V_\phi(o)$. Está escrito directamente en JAX, con un [Adam](https://arxiv.org/abs/1412.6980) propio.
+Uso [PPO](https://arxiv.org/abs/1707.06347), un método actor-crítico. El **actor** es la política: una gaussiana sobre volante y pedal, con una desviación que se aprende pero que no depende de la observación. El **crítico** estima el valor $V_\phi(o)$. Son dos redes separadas. Está escrito directamente en JAX, con un [Adam](https://arxiv.org/abs/1412.6980) propio.
 
 <PPOLoop />
 
@@ -143,12 +169,14 @@ $$
 \delta_t = r_t + \gamma V(o_{t+1}) - V(o_t), \qquad \hat A_t = \sum_{l \ge 0} (\gamma\lambda)^l\, \delta_{t+l}
 $$
 
+Aquí $\delta_t$ es el error de diferencia temporal, no el volante. Si el paso acaba el episodio, $V(o_{t+1})$ vale cero y la suma se detiene. El crítico aprende el retorno $R_t = \hat A_t + V(o_t)$.
+
 PPO evita cambios demasiado grandes de la política recortando el cociente $\rho_t = \pi_\theta(a_t|o_t) / \pi_{\theta_{old}}(a_t|o_t)$:
 
 $$
 \begin{aligned}
 L_{clip} &= -\hat{\mathbb{E}}\big[\min(\rho_t \hat A_t,\ \text{clip}(\rho_t, 1\pm\epsilon)\,\hat A_t)\big] \\
-L &= L_{clip} + \tfrac{c_v}{2}(V_\phi - R_t)^2 - c_e\, H[\pi_\theta]
+L &= L_{clip} + \tfrac{c_v}{2}\,\hat{\mathbb{E}}\big[(V_\phi(o_t) - R_t)^2\big] - c_e\, H[\pi_\theta]
 \end{aligned}
 $$
 
@@ -166,7 +194,7 @@ Con $\gamma = 0{,}995$ a 25 Hz, el horizonte efectivo $1/(1-\gamma)$ es de unos 
 
 ## El primer resultado
 
-Con el coche GT y 600 millones de pasos: **125,0 s** en Montmeló desde parado, a unos 1,4 g laterales.
+Las condiciones: coche GT con el modelo de bicicleta, pista plana, 600 millones de pasos, una sola semilla, y entrenamiento y examen en el mismo circuito. El resultado: **125,0 s** en Montmeló desde parado, a unos 1,4 g laterales. (No se puede comparar con los tiempos de la parte 3, donde el coche tiene cuatro ruedas y la pista, relieve y pianos.)
 
 No era una buena vuelta. La trazada serpenteaba unos ±4 m y el pedal era muy nervioso. Además, el límite de tiempo se trataba como un final de episodio, sin *bootstrap*, una simplificación conocida. Pero completaba, y ya se podía preguntar: **¿qué pasa en un circuito que no ha visto nunca?**
 

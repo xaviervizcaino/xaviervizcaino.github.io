@@ -13,7 +13,7 @@ import volta from '../../../assets/racerl/volta-montmelo.png';
 import Collocation from '../../../components/racer/Collocation.astro';
 
 
-Completar una volta no diu res de la qualitat. Calia un referent: la **volta òptima** del mateix cotxe al mateix circuit, calculada amb control òptim clàssic.
+La [part 2](../racerl-2-generalitzar/) acaba amb dos grups de quatre models que completen gairebé totes les voltes: el de **cotxe fix** i el de **cotxe variable**. Però completar una volta no diu res de la qualitat. Calia un referent: la **volta òptima** del mateix cotxe al mateix circuit, calculada amb control òptim clàssic.
 
 L'RL i l'optimització responen preguntes diferents. L'agent aprèn una **política** $\pi(o)$ que reacciona amb informació local. L'optimitzador calcula una **trajectòria** per a un circuit concret, coneixent-lo sencer.
 
@@ -35,7 +35,7 @@ $$
 \end{aligned}
 $$
 
-amb l'estat $z = [n, e, v_x, v_y, r, \alpha_f, \alpha_r, \delta, p]$, els límits dels actuadors i un marge $m$ a les vores. S'hi afegeix un petit cost de suavitzat.
+amb l'estat $z = [n, e, v_x, v_y, r, \alpha_f, \alpha_r, \delta, p]$, els límits dels actuadors i un marge $m$ a les vores. Els controls $u$ són les velocitats de canvi de volant i pedal. El marge és el de l'examen de l'agent, 0,5 m, i la pista també és la mateixa, amb altura real i pianos. S'hi afegeix un petit cost sobre els controls perquè no oscil·lin.
 
 ## Col·locació directa
 
@@ -43,12 +43,12 @@ No s'integra el sistema pas a pas: els estats en punts intermedis són incògnit
 
 <Collocation />
 
-Faig servir **Radau IIA de dues etapes**, amb punts a $h/3$ i $h$:
+Faig servir **Radau IIA de dues etapes**, amb punts a $h/3$ i $h$, en trams de $h \approx 3$ m. Si $F_i = f(z_i,u)/\dot s_i$ és la derivada respecte de $s$ a cada punt:
 
 $$
 \begin{aligned}
-z_1 &= z_0 + h\left(\tfrac{5}{12} f(z_1) - \tfrac{1}{12} f(z_2)\right) \\
-z_2 &= z_0 + h\left(\tfrac{3}{4} f(z_1) + \tfrac{1}{4} f(z_2)\right)
+z_1 &= z_0 + h\left(\tfrac{5}{12} F_1 - \tfrac{1}{12} F_2\right) \\
+z_2 &= z_0 + h\left(\tfrac{3}{4} F_1 + \tfrac{1}{4} F_2\right)
 \end{aligned}
 $$
 
@@ -60,15 +60,15 @@ Cada solució es torna a conduir al simulador en finestres d'un segon: la difer�
 
 ## La distància
 
-Definim la distància relativa com $g = (T_{\text{agent}} - T^*)/T^*$. Mediana sobre les voltes completades en 29 circuits, dos sentits i quatre models, sortint tots a 10 m/s:
+Definim la distància relativa com $g = (T_{\text{agent}} - T^*)/T^*$, on $T^*$ és el temps de la volta òptima. Agent i optimitzador surten igual, centrats i a 10 m/s, perquè el model de l'optimitzador no val per a un cotxe parat. Cada columna són quatre models en 58 voltes, les de la part 2: 232 intents. La taula dona la mediana de $g$ sobre les voltes completades i, entre parèntesis, quantes en són:
 
 | Cotxe | Cotxe fix | Cotxe variable |
 |---|---|---|
-| nominal | 13,1 % | 15,1 % |
-| adherència −10 % | 12,4 % | 14,0 % |
-| adherència −15 % | 12,9 % | 13,9 % |
-| massa +10 % | 12,4 % | 14,0 % |
-| mescla | 12,6 % | 14,0 % |
+| nominal | 13,1 % (201) | 15,1 % (213) |
+| adherència −10 % | 12,4 % (113) | 14,0 % (189) |
+| adherència −15 % | 12,9 % (19) | 13,9 % (136) |
+| massa +10 % | 12,4 % (130) | 14,0 % (197) |
+| mescla | 12,6 % (71) | 14,0 % (170) |
 
 La mediana només compta voltes completades. El model de cotxe fix en completa moltes menys amb el cotxe canviat (biaix de supervivència), així que les columnes no són del tot comparables.
 
@@ -76,14 +76,14 @@ La mediana només compta voltes completades. El model de cotxe fix en completa m
 
 <Image src={volta} alt="Velocitat, traçada i temps perdut a Montmeló" />
 
-La figura és d'un model intermedi. A dalt, la velocitat; al mig, la traçada; a baix, el temps perdut acumulat. Al conjunt de circuits, amb el cotxe nominal:
+La figura és d'un dels models de cotxe variable, amb el cotxe nominal: 130,7 s contra 115,6 s d'òptima. A dalt, la velocitat; al mig, la traçada; a baix, el temps perdut acumulat. Al conjunt de circuits, amb el cotxe nominal:
 
 - un 56-58 % es perd als revolts, un 22-26 % frenant i un 19-20 % a la resta;
 - als revolts lents, la velocitat mínima és el 82-83 % de l'òptima;
 - la velocitat punta es queda en 62-68 m/s;
 - el 95 % de la volta passa a menys de 2,8 m del centre; l'òptima arriba a 6,4 m.
 
-Per posar preu a cada hàbit, vaig imposar les mateixes restriccions a l'optimitzador:
+Per posar preu a cada hàbit, vaig imposar les mateixes restriccions a l'optimitzador (mediana de 14 circuits):
 
 | L'òptima amb | és més lenta un |
 |---|---|
@@ -92,17 +92,17 @@ Per posar preu a cada hàbit, vaig imposar les mateixes restriccions a l'optimit
 | màxim 2,7 m des del centre | 4,2 % |
 | les dues últimes juntes | 5,9 % |
 
-Fins i tot amb aquestes limitacions, l'agent és un 6-8 % més lent.
+Fins i tot comparats amb l'òptima que té les dues limitacions, els models són un 6,1 % (cotxe fix) i un 8,3 % (cotxe variable) més lents.
 
 ## Hipòtesis i experiments
 
-Cada variant canvia **una sola cosa** i es compara en voltes aparellades: mateix circuit, sentit, plec i llavor.
+Cada variant canvia **una sola cosa** i es compara en voltes aparellades: mateix circuit, orientació (original o emmirallada), plec i llavor. Les dues primeres parteixen dels models de cotxe variable.
 
-**Penalitzo massa el derrapatge?** El pneumàtic fa el pic cap a 0,17 rad i la recompensa penalitza per sobre de 0,12. Vaig pujar el llindar a 0,25 rad: gairebé no canvia res.
+**Penalitzo massa el derrapatge?** El pneumàtic dona la força màxima cap a 0,17 rad de deriva, i la recompensa penalitza el derrapatge del cotxe per sobre de 0,12. No són el mateix angle, però van lligats: l'òptima passa de 0,12 rad de derrapatge durant el 38 % de la volta. Vaig pujar el llindar a 0,25 rad i gairebé no canvia res: 0,1 punts menys de distància amb el cotxe nominal, i el derrapatge es queda igual.
 
-**Veu massa poc?** Passar de 192 a 312 m de curvatura sí que ajuda: la velocitat punta mediana va de 64,8 a 67,0 m/s i tres de quatre models retallen entre 0,7 i 1,7 punts.
+**Veu massa poc?** Passar de 25 a 40 punts, de 192 a 312 m, sí que ajuda: 1 punt menys de distància; la velocitat punta mediana va de 64,8 a 67,0 m/s i tres de quatre models retallen entre 0,7 i 1,7 punts.
 
-La prova inversa, amb el transformer de la [part 4](../racerl-4-campionat/): si a un agent ja entrenat se li amaga la pista a partir de 96 m o menys, no completa les voltes; amb 128-176 m en té prou. Amagar informació a un agent no és el mateix que entrenar-lo amb menys.
+La prova inversa és posterior, amb el transformer de la [part 4](../racerl-4-campionat/): si a un agent ja entrenat se li amaga la pista a partir de 96 m o menys, no completa les voltes; amb 128-176 m en té prou. Amagar informació a un agent no és el mateix que entrenar-lo amb menys.
 
 ## El misteri de la traçada
 
@@ -110,13 +110,25 @@ L'òptima fa el clàssic fora, dins, fora fent servir tot l'ample: 0,73, 0,98 i 
 
 | Sospita | Prova | Resultat |
 |---|---|---|
-| Circuits desconeguts | mirar els d'entrenament | no |
-| Marge d'entrenament | de 0,5 a 2 m | gairebé no; només 2 m l'estrenyen |
-| Massa varietat de pistes | entrenar només a Montmeló | en gran part no |
-| Xarxa petita | 3 capes de 512 | en part: 52 % de l'ample |
+| Circuits desconeguts | conduir els d'entrenament | no: 45-50 % de l'ample, com als altres (42 %) |
+| Marge d'entrenament | de 0,5 a 2 m (models de bicicleta) | gairebé no; només el de 2 m l'estreny |
+| Massa varietat de pistes | entrenar només a Montmeló | en gran part no: 63 % de l'ample, i no és més ràpid |
+| Xarxa petita | 3 capes de 512 en lloc de 2 de 256 | en part: 52 % de l'ample |
 | Poca exploració | triplicar l'entropia | no es va poder provar: el soroll va divergir |
 
-La **xarxa més gran** va ser un canvi clar: 3 punts menys de distància, més ràpida en les 195 voltes comparables i 221 voltes completades de 232. Però continua fent servir només la meitat de la pista. **Encara no ho tinc explicat del tot.**
+La **xarxa més gran** va ser un canvi clar. Comparada amb el cotxe fix, que només en difereix per la xarxa: 3 punts menys de distància (10,2 % de mediana), més ràpida en les 195 voltes comparables i 221 voltes completades de 232. Però continua fent servir només la meitat de la pista. **Encara no ho tinc explicat del tot.**
+
+## Ajuntar el que funciona
+
+Fins aquí cada millora s'havia provat per separat. El pas següent va ser un sol model amb les tres: xarxa de 3×512, 312 m de vista i cotxe variable. També quatre models, 600 milions de passos cadascun:
+
+| Model | Distància (nominal) | Voltes, nominal | Voltes, adherència −15 % |
+|---|---|---|---|
+| cotxe variable | 15,1 % | 213 de 232 | 136 de 232 |
+| xarxa gran, cotxe fix | 10,2 % | 221 de 232 | 9 de 232 |
+| **combinat** | 10,9 % | 223 de 232 | 186 de 232 |
+
+El combinat perd molt poc ritme respecte de la xarxa gran i aguanta un cotxe amb menys adherència. És el punt de partida de la [part 4](../racerl-4-campionat/).
 
 
 ## Referències i eines

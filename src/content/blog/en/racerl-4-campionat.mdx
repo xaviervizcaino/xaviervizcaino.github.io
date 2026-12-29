@@ -26,24 +26,24 @@ import Championship from '../../../components/racer/en/Championship.astro';
 import Transformer from '../../../components/racer/en/Transformer.astro';
 import Reptile from '../../../components/racer/en/Reptile.astro';
 
-The last phase (so far) mimics a race weekend: a driver arrives at a new circuit, practises and races.
+[Part 3](../racerl-3-volta-optima/) ends with a combined model: large network, 312 m of sight and a car that changes. The last phase (so far) takes it to a race weekend: a general driver arrives at a circuit, practises on it and races. First I had to choose the network and swap the GT car for an F1 one.
 
 <Championship />
 
 ## Which network?
 
-I compared six architectures, with 300 million steps each:
+I compared six architectures under the conditions of the combined model (GT car, pieces of half A, one seed), with 300 million steps each. The gap is the median over the 41 laps that all six complete; the pace, the mean of the paired differences with the dense one:
 
-| Network | Laps (of 58) | Gap to optimum |
-|---|---|---|
-| convolutions + transformer | 54 | 9.4% |
-| **transformer** | 57 | 10.4% |
-| dense 3×512 | 54 | 11.7% |
-| residual MLP ([SimBa](https://arxiv.org/abs/2410.09754) style) | 53 | 11.7% |
-| with state history | 50 | 13.3% |
-| convolutions | 54 | 14.5% |
+| Network | Laps (of 58) | Gap to optimum | Pace against 3×512 |
+|---|---|---|---|
+| convolutions + transformer | 54 | 9.4% | −1.8% |
+| **transformer** | 57 | 10.4% | −1.2% |
+| dense 3×512 | 54 | 11.7% | 0 |
+| residual MLP ([SimBa](https://arxiv.org/abs/2410.09754) style) | 53 | 11.7% | −0.3% |
+| with a history of the last 16 steps | 50 | 13.3% | +1.3% |
+| convolutions | 54 | 14.5% | +2.2% |
 
-I kept the [transformer](https://arxiv.org/abs/1706.03762). With a single seed, the order among the best ones is not firm.
+I kept the [transformer](https://arxiv.org/abs/1706.03762): it completes the most laps and is the second fastest. With a single seed, the order among the best ones is not firm.
 
 <Transformer />
 
@@ -55,15 +55,17 @@ $$
 
 ## An F1 car and one driver
 
-To compare with real times I built a car inspired by current F1 (800 kg, 754 kW). I fitted grip, power and downforce by Gauss-Newton on the qualifying laps of eight circuits. It is not any team's data: no tyre wear, energy management, gears or DRS.
+To compare with real times I built a car inspired by current F1 (800 kg, 754 kW). I fitted grip, power and downforce by Gauss-Newton so that the model's optimal lap came close to the qualifying lap of eight circuits; the final error goes from −4.8% (Monaco) to +3.2% (Spielberg).
 
-The general driver learns on pieces of the 29 circuits, transformed and recombined, plus invented tracks, for 1,200 million steps: about eighteen months of driving. It is the same for every circuit, and it has seen pieces of the one it is going to race. The car also varies: for example grip ±10%, mass ±12% and downforce ±15%.
+This fit has a bias that I noticed afterwards: the simulated laps started at 10 m/s, while the real ones are flying laps. Starting at 10 m/s costs 3.6% (median of the eight), and to make up for it the car came out faster than it should. I have not calibrated it again, and this has to be kept in mind when comparing with F1. It is not any team's data: no tyre wear, energy management, gears or DRS.
 
-A first version of the championship had two drivers, A and B, each trained on half of the circuits for 600 million steps, and each circuit was raced by the one that **had not seen it**. The results below are those of the single driver; the comparison is in the standings.
+The general driver learns on pieces of the 29 circuits, transformed and recombined (1,024 tracks) plus 1,024 invented tracks, all with elevation, for 1,200 million steps: about eighteen months of driving. It is the same for every circuit, and it has seen pieces of the one it is going to race. The car also varies: for example grip ±10%, mass ±12% and downforce ±15%.
+
+A first version of the championship had two drivers, A and B, each trained on pieces of half of the circuits plus invented tracks for 600 million steps, and each circuit was raced by the one that **had not seen it**. The results below are those of the single driver; the comparison is in the standings.
 
 ### Watching it learn
 
-This is the general driver learning, always shown on Monza. At first it does not move; after 6 hours of driving it creeps forward; after 29 it gets to the first chicane and does not get past it; after 87 it completes its first lap, in 2:35; and it ends at 1:29.0 from a standing start.
+This is the general driver learning, always shown on Monza. The hours add up those of the 4,096 parallel cars. At first it does not get going; after 6 hours of driving it creeps forward; between 12 and 58 it gets to the first chicane and does not get past it; after 87 it completes its first lap, in 2:35; and it ends at 1:29.0 from a standing start.
 
 <Video name="learning-monza" caption="Video: from not knowing how to drive to competing." />
 
@@ -85,9 +87,9 @@ $$
 
 <Reptile />
 
-I run 150 meta-steps with $k = 6$ PPO updates; $\varepsilon$ decays linearly from 0.5 to 0.05.
+I run 150 meta-steps with $k = 6$ PPO updates; $\varepsilon$ decays linearly from 0.5 to 0.05. Each meta-step practises on a training track chosen at random; the full championship circuits are not used.
 
-This comparison uses driver A of the first version:
+This comparison uses driver A of the first version, on four circuits it had not seen. The time is the best flying lap in 60 practice updates:
 
 | Circuit | Plain practice | More training, no meta | Meta-learned |
 |---|---|---|---|
@@ -96,19 +98,28 @@ This comparison uses driver A of the first version:
 | Shanghai | 95.08 s | 94.09 s | 93.00 s |
 | Singapore | 93.08 s | 92.41 s | 90.60 s |
 
-The middle column is the control: the meta-learned driver had trained 79% more. Of the 2.5% improvement, about half comes from the extra experience and half from the method. In exchange, before practising, the meta-learned driver only completes a lap on one of the four circuits. It is a single seed.
+The middle column is the control: the meta-learned driver had trained for 900 more updates (79%), and the control does the same number as ordinary training. Of the 2.5% improvement, about half comes from the extra experience and half from the method. In exchange, before practising, the meta-learned driver only completes a lap on one of the four circuits; the control does so on three, and the driver they both start from on all four. It is a single seed.
 
 ## Practice and race
 
-Each circuit gets three sessions (60 updates, some 350 hours of driving), with a lower learning rate and exploration reopened under a ceiling. After each update there is a check lap.
+Now back to the single driver, already meta-learned. Each circuit starts from a fresh copy, which does three sessions on that track only: 60 updates, some 350 hours of driving. Some conditions change:
+
+| | General driver | Practice |
+|---|---|---|
+| Learning rate | 3·10⁻⁴, down to 10% | 10⁻⁴, down to 30% |
+| Edge margin in training | 1.5 m | 1 m |
+| Car variation | 14 parameters | mass ±12%, grip ±3% |
+| Exploration (deviation of steering and pedal) | learned freely | reopened at 0.05 and 0.14, with a ceiling of 0.2 |
+
+Before starting and after each update there is a check with the nominal car, light and without noise: three laps in a row, one from a standing start and two flying. The best flying lap counts, if it completes all three. The "practised" time of a circuit is the best of the 61 checks.
 
 ### How it specialises
 
-Each small chart is one circuit: the gap to the optimum after every practice update. Practice itself adds little (a median of 0.75% on the 20 circuits where it could already complete the lap before practising; on the other five it needed practice to do so). Most of the difference with the driver that does not practise is there from the start, in the meta-learned weights, which have also trained more.
+Each small chart is one circuit: the gap to the optimum after every practice update. Practice itself adds little (a median of 0.75% on the 20 circuits where it could already complete the lap before practising; on the other five it needed practice to do so). Most of the difference with the driver that does not practise is there from the start, in the meta-learned weights, which have also trained more (900 updates, 39%). At Montmeló, the best check is even the one before practising.
 
 <Chart img={practice} alt="Gap to the optimum during practice on the 25 circuits" />
 
-The race has a standing start, full distance and fuel burning off. There is no traffic. **All 25 races were finished**, with one caveat: the check laps are driven with a light car and the race starts on a full tank. At Montmeló the fastest weights ran off on the first lap, so it races there with the fastest ones that reach the flag (79.21 s in the check lap, against 78.98 s). This is Montmeló, 66 laps:
+The race has a standing start, full distance (305 km, 260 at Monaco) and 100 kg of fuel burning off. There is no traffic. **All 25 races were finished**, with one caveat: the check laps are driven with a light car and the race starts on a full tank. At Montmeló the fastest weights ran off on the first lap, so it races there with the fastest saved ones that reach the flag (79.21 s in the check lap, against 78.98 s). This is Montmeló, 66 laps:
 
 <Image src={cursa} alt="Lap times in the Montmeló race" />
 
@@ -118,22 +129,22 @@ Times drop mainly because the car gets lighter.
 
 <Chart img={gap} alt="Gap to the optimal flying lap on each circuit: general driver without practice, specialised agent and real F1 lap" />
 
-Median over the circuits, flying lap:
+Median over the circuits, with flying laps for the agent, the optimum and the real one alike. (Part 3 compared laps starting at 10 m/s with the GT car: those percentages cannot be set beside these.) The real lap is the fastest one from qualifying with data in OpenF1. On six circuits it is not comparable: Las Vegas (wet), Baku (a race lap), Melbourne, Montmeló and Yas Marina (older layout) and Zandvoort (banking).
 
-| | vs optimum | vs real F1 |
-|---|---|---|
-| no practice (23 circuits) | +12.6% | +7.7% |
-| meta-learned and practised (25 circuits) | +6.4% | +2.0% |
+| | vs optimum | vs real F1 | vs F1, comparable only |
+|---|---|---|---|
+| no practice (23 circuits) | +12.6% | +7.7% | +7.5% (17 circuits) |
+| meta-learned and practised (25 circuits) | +6.4% | +2.0% | +1.6% (19 circuits) |
 
-Without practice it does not complete a lap at Monaco or Shanghai, which is why the first row has 23. The best is Shanghai (+4.4% over the optimum) and the worst Monaco (+13.8%). Among the comparable circuits, at Sakhir and São Paulo it is faster than the real lap. Real F1 laps are 5.2% slower than the simulator's optimum (median of the comparable circuits), which is why the two columns differ so much.
+Without practice it does not complete a lap at Monaco or Shanghai, which is why the first row has 23; on those same 23, the practised driver is also at +6.4%. The best is Shanghai (+4.4% over the optimum) and the worst Monaco (+13.8%). Among the comparable circuits, at Sakhir and São Paulo it is faster than the real lap. Real F1 laps are 5.2% slower than the simulator's optimum (median of the comparable circuits), which is why the columns differ so much. Part of it is the calibration bias explained above; another part, that the simulated car has no tyre wear or energy limits and the optimum uses all of the track without a single error.
 
 With the two drivers of the first version the medians were +7.3% and +2.5%. The single driver is faster on 22 of the 25 circuits (a median of 0.85 s a lap), but it has trained twice as long and on pieces of the circuits it races: it says nothing about circuits it has never seen.
 
-<Callout title="Careful with the F1 comparison">The car is a model, some layouts are not the current ones, the real Las Vegas qualifying was wet, I do not model banking and 350 hours of practice is far more than a weekend.</Callout>
+<Callout title="Careful with the F1 comparison">The car is a model and came out of calibration too fast, some layouts are not the current ones, the real Las Vegas qualifying was wet, I do not model banking and 350 hours of practice is far more than a weekend.</Callout>
 
 ### How it drives
 
-Compared with the optimum, it spends less distance at full throttle on all 25 circuits and brakes over more metres on 24. In the slowest corner it is usually slower.
+Compared with the optimum, it spends less distance at full throttle on all 25 circuits and brakes over more metres on 24. In the slowest corner it is slower on 20 of the 25.
 
 <Chart img={behaviour} alt="Top speed, slowest corner, distance at full throttle and distance braking, agent against optimal lap" />
 
@@ -161,11 +172,11 @@ With the corners removed from the inputs, on Monza it never asks for hard brakin
 
 <Chart img={xaiNeeds} alt="What happens when it drives without part of the information, on four circuits" />
 
-The most direct test is to hide things and let it drive:
+The most direct test is to hide things and let it drive three laps at Monza, Monaco, Spa and Suzuka, with the specialised agent of each circuit:
 
 - with 96 m of visible road or less it does not complete the laps on any of the four circuits; 128 m are enough on three, and Suzuka needs 176;
 - without slope and crests it drives almost the same (between −0.04 and +0.20 s a lap);
-- without speed, slip, previous controls, position, edges or curvature it leaves the track, spins or stops.
+- without speed, lateral velocity and yaw rate, slip angles, previous controls, position, edges or curvature it leaves the track, spins or stops.
 
 Removing a group of inputs puts it in a situation it has never seen: it shows that it depends on it, not how much.
 
@@ -175,6 +186,7 @@ Removing a group of inputs puts it in a situation it has never seen: it shows th
 
 - Understand why it does not use the whole width.
 - Find out how much of the single driver's gain comes from training longer and how much from having seen the circuits.
+- Calibrate the F1 car again with flying laps.
 - Repeat the comparisons with more seeds.
 
 ## References and tools

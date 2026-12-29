@@ -16,19 +16,19 @@ import robustesa from '../../../assets/racerl/robustesa-es.png';
 import Pieces from '../../../components/racer/es/Pieces.astro';
 import Vehicles from '../../../components/racer/es/Vehicles.astro';
 
-Un agente entrenado en un solo circuito puede memorizarlo. Quería que aprendiera a **conducir**. En términos formales: entrenar sobre una distribución de tareas $p(\mathcal{T})$ y evaluar en tareas que no han formado parte de ella.
+En la [parte 1](../racerl-1-simulador/) un agente completaba Montmeló, pero solo había conducido allí. Un agente entrenado en un solo circuito puede memorizarlo. Quería que aprendiera a **conducir**. En términos formales: entrenar sobre una distribución de tareas $p(\mathcal{T})$ y evaluar en tareas que no han formado parte de ella.
 
 $$
 \max_\theta\ \mathbb{E}_{\mathcal{T}\sim p_{\text{train}}} \big[J_{\mathcal{T}}(\theta)\big], \qquad \text{medido en } \mathcal{T} \sim p_{\text{test}}
 $$
 
-La diferencia entre $p_{\text{train}}$ y $p_{\text{test}}$ es la brecha de generalización.
+La diferencia entre $p_{\text{train}}$ y $p_{\text{test}}$ es lo que crea la brecha de generalización: lo que el agente pierde al pasar de unos circuitos a otros. En esta parte el coche, la recompensa y PPO son los de la parte 1 hasta que diga lo contrario; cada modelo entrena 600 millones de pasos.
 
 ## Primer intento: circuitos al azar
 
-Escribí un generador de circuitos cerrados, reproducible por semilla, con dos estilos: polígonos con vértices redondeados por arcos, y curvas radiales $r(\theta)$ con armónicos suaves. Cada episodio tocaba un circuito distinto.
+Escribí un generador de circuitos cerrados, reproducible por semilla, con dos estilos: polígonos con vértices redondeados por arcos, y curvas radiales $r(\theta)$ con armónicos suaves. Cada episodio sortea uno de los 128 circuitos de entrenamiento.
 
-El examen son los circuitos reales de Fórmula 1, en los dos sentidos.
+El examen son los circuitos reales de Fórmula 1, que el agente no ha visto nunca: una vuelta desde parado, sin salirse de la pista. Cada circuito se hace dos veces, tal como es y **en espejo** (izquierda por derecha), que para el coche es otro circuito. Los 25 del calendario (2025 y Madrid 2026) dan 50 vueltas. Con cuatro antiguos (Hockenheim, Nürburgring, Sepang y Sochi) son 29 circuitos y **58 vueltas**, el examen del resto de la serie.
 
 <Image src={circuits} alt="Los circuitos reales de la prueba" />
 
@@ -38,10 +38,23 @@ El resultado fue malo. Una segunda versión del generador, con horquillas más c
 
 | Prueba | Generador v1 | Generador v2 |
 |---|---|---|
-| 33 circuitos de prueba | 27 y 28 vueltas | 29 y 27 vueltas |
+| 33 circuitos de prueba (Montmeló y 32 inventados nuevos) | 27 y 28 vueltas | 29 y 27 vueltas |
 | 50 vueltas en circuitos de F1 | 6 y 8 | 11 y 4 |
 
-Son dos semillas por generador, y la variación entre semillas es tan grande como el efecto. A menudo fallaban en la primera frenada fuerte, incluso a velocidades que los circuitos inventados también cubrían. La causa de esta brecha sigue abierta.
+Son dos semillas por generador, y la variación entre semillas es tan grande como el efecto. A menudo fallaban en la primera frenada fuerte, incluso a velocidades que los circuitos inventados también cubrían. En aquel momento no sabía la causa; el resto de la parte es la búsqueda.
+
+### Más variedad
+
+La primera sospecha: pocos circuitos y demasiado fáciles. Una tercera versión del generador añadió chicanes de verdad y radios de hasta 10 m, y probé a hacer más:
+
+| Circuitos de entrenamiento | Pasos | Vueltas de 58 (dos semillas) |
+|---|---|---|
+| 128 | 600 M | 18 y 21 |
+| 1.024 | 600 M | 39 y 25 |
+| 4.096 | 600 M | 28 y 25 |
+| 1.024 | 1.200 M | 22 y 15 |
+
+La variedad ayuda, pero se estanca hacia la mitad de las vueltas, y entrenar el doble no mejoró nada. No era solo cuestión de cantidad.
 
 ## Piezas de circuitos reales
 
@@ -55,27 +68,39 @@ Cada pieza se describe con su curvatura $\kappa(s)$ y anchuras. Deformar la curv
 
 Algunos se cruzan, como Suzuka. No pasa nada: el entorno solo proyecta el coche localmente.
 
-Para evitar contaminación, los circuitos se dividen en dos mitades, **A y B**: una validación cruzada de dos pliegues. Lo que interesa es cómo conduce el modelo de A en los circuitos de B, y al revés.
+Para evitar contaminación, los 29 circuitos se dividen en dos mitades, **A y B** (15 y 14): una validación cruzada de dos pliegues. Cada modelo entrena con 1.024 circuitos hechos solo con piezas de su mitad. Lo que interesa es cómo conduce el modelo de A en los circuitos de B, y al revés.
 
-## Márgenes, pianos y relieve
+Por sí solas, las piezas no resolvieron nada: 29 y 35 vueltas de 58 en circuitos no vistos, como los circuitos inventados. Y los cuatro modelos se salían en los mismos sitios, incluso en circuitos de los que tenían piezas.
 
-Vueltas completadas de 58, media de cuatro modelos (2 pliegues × 2 semillas):
+## Márgenes, pianos y una curvatura que engañaba
 
-| Entrenamiento con piezas | Vueltas |
-|---|---|
-| base | 33,5 |
-| con margen de seguridad de 1,5 m | 46 |
-| con margen y 1 m de pianos | 54 |
+Estos son los cambios que sí movieron el resultado. La primera columna es la media de cuatro modelos (2 pliegues × 2 semillas) en las 58 vueltas, también las de la mitad propia. La segunda solo cuenta circuitos **no vistos**: el modelo de A en los de B más el de B en los de A, para cada semilla.
 
-El margen obliga a entrenar en una pista más estrecha que la del examen. Los pianos ayudan, pero hay que decir que también ensanchan la pista donde se evalúa.
+| Entrenamiento con piezas | Vueltas de 58 | Solo no vistos |
+|---|---|---|
+| base | 33,5 | 29 y 35 |
+| margen de seguridad de 1,5 m | 46,0 | 46 y 43 |
+| margen y 1 m de pianos | 46,3 | 48 y 45 |
+| los mismos pesos, con la curvatura corregida | 54,8 | 54 y 54 |
+| entrenados de nuevo con la curvatura corregida | 53,8 | 53 y 51 |
 
-Después añadí **relieve**, con alturas reales de [OpenF1](https://openf1.org). La pendiente entra como componente de la gravedad y la curvatura vertical $\kappa_v = d^2z/ds^2$ modifica la carga normal, aproximadamente $g_n \approx g\cos\theta + v^2 \kappa_v$.
+**El margen.** Al entrenar, el episodio se corta a 1,5 m del borde; en el examen, a 0,5 m. El agente aprende en una pista más estrecha que la del examen y le queda espacio para el error. El precio es un 2,3 % más de tiempo por vuelta. Con pianos probé cuatro márgenes: 0,5, 1, 1,5 y 2 m dan 32,8, 40,8, 46,3 y 47,8 vueltas. El de 2 m apenas gana y es más lento, y me quedé con 1,5 m.
 
-En circuitos con altura, los modelos entrenados en llano completaban 50 vueltas; los entrenados con relieve, 54; y los entrenados con relieve **sin observar la pendiente**, 56. Parece que importa más haberlo practicado que verlo, aunque cuatro modelos no dan para hacer una ley. Más tarde lo he comprobado con el transformer de la [parte 4](../racerl-4-campionat/): sin pendiente ni cambios de rasante conduce casi igual.
+**Los pianos.** Añaden 1 m útil por lado en las curvas de menos de 150 m de radio, con el mismo agarre que el asfalto, tanto en el entrenamiento como en el examen. Hacen la pista más realista, pero no sumaron vueltas de forma clara. Esta fila tampoco es exactamente la misma prueba que la anterior: entre medias corregí la carga de algunos circuitos, donde la interpolación se inflaba hasta 57 m en las rectas largas. En los trazados corregidos y con pianos, los modelos de la segunda fila también hacen 46,0 vueltas.
+
+**La curvatura.** El salto más instructivo no vino de entrenar. El agente leía una curvatura filtrada, pero conducía por la pista sin filtrar: donde el radio real era de 5-8 m, él veía 11-13. Veía las curvas más abiertas de lo que eran. Con un filtro más corto (5 m), los mismos pesos pasaron de 46,3 a 54,8 vueltas, y volver a entrenar no añadió nada.
+
+Buena parte de la brecha del principio, pues, tenía dos causas: demasiado poco margen y una observación que no decía la verdad. Mónaco sigue siendo el circuito más difícil.
+
+## Relieve
+
+Después añadí **relieve**. Los 25 circuitos del calendario tienen alturas reales de [OpenF1](https://openf1.org); de los cuatro antiguos no hay datos y se quedan planos. Los circuitos de entrenamiento reciben un relieve inventado, con 5-80 m de desnivel y pendientes de hasta un 15 % aproximadamente. La pendiente entra como componente de la gravedad y la curvatura vertical $\kappa_v = d^2z/ds^2$ modifica la carga normal, aproximadamente $g_n \approx g\cos\theta + v^2 \kappa_v$: un cambio de rasante descarga el coche y una hondonada lo carga. No hay peraltes.
+
+En circuitos con altura, los modelos entrenados en llano completaban 50,3 vueltas de 58; los entrenados con relieve, 53,8; y los entrenados con relieve **sin observar la pendiente**, 55,8. Los que la ven son un 1,9 % más rápidos, pero si se les oculta una vez entrenados el tiempo no cambia (−0,1 %), así que la ganancia no se puede atribuir a esa señal. Parece que importa más haberlo practicado que verlo, aunque cuatro modelos no dan para hacer una ley. De aquí en adelante todos los modelos observan la pendiente de los mismos 25 puntos y la curvatura vertical: 62 entradas en lugar de 36. Más tarde lo he comprobado con el transformer de la [parte 4](../racerl-4-campionat/): sin pendiente ni cambios de rasante conduce casi igual.
 
 ## De dos ruedas a cuatro
 
-El modelo de bicicleta es demasiado amable. El sustituto tiene **cuatro ruedas**, cada una con su carga y su elipse de fricción.
+El modelo de bicicleta es demasiado amable: los modelos con relieve que hacían 53,8 vueltas con él hacen 40,8 cuando conducen el coche más realista que viene ahora. El sustituto tiene **cuatro ruedas**, cada una con su carga y su elipse de fricción.
 
 <Vehicles />
 
@@ -99,9 +124,11 @@ El diferencial y la diferencia de fuerzas entre lados añaden momentos de guiña
 
 ## Un coche que cambia
 
-Con [aleatorización de dominio](https://arxiv.org/abs/1703.06907), cada episodio de entrenamiento sortea el coche: cada parámetro $\phi_i$ (agarre, masa, centro de gravedad, rigidez, potencia, frenos, aerodinámica) se multiplica por un factor uniforme $\mathcal{U}(1-w_i,\ 1+w_i)$. **El agente no sabe cuál le ha tocado**, así que tiene que encontrar una política robusta.
+Con [aleatorización de dominio](https://arxiv.org/abs/1703.06907), cada episodio de entrenamiento sortea el coche: cada parámetro $\phi_i$ (agarre, masa, centro de gravedad, rigidez, potencia, frenos, aerodinámica) se multiplica por un factor uniforme $\mathcal{U}(1-w_i,\ 1+w_i)$. **El agente no sabe cuál le ha tocado**, así que tiene que encontrar una política robusta. Los intervalos van del ±3 % (equilibrio de agarre entre ejes) al ±20 % (longitud de relajación); agarre, masa, potencia y frenos varían un ±10 % y la carga aerodinámica un ±15 %.
 
 <Image src={robustesa} alt="Vueltas completadas por tipo de entrenamiento y coche de prueba" />
+
+Vueltas de 58, media de cuatro modelos por columna, con altura real y salida parada. Los tres grupos comparten red, circuitos de entrenamiento y número de pasos:
 
 | Coche de prueba | Entrenado con bicicleta | Cuatro ruedas | Coche variable |
 |---|---|---|---|
@@ -111,9 +138,9 @@ Con [aleatorización de dominio](https://arxiv.org/abs/1703.06907), cada episodi
 | masa +10 % | 12,3 | 32,8 | 49,3 |
 | mezcla de cambios | 4,0 | 18,0 | 42,5 |
 
-Siempre se conduce el coche de cuatro ruedas. El precio de la robustez es un 1,5 % más de tiempo con el coche nominal. Los intervalos de sorteo son decisiones de diseño, no datos medidos.
+Siempre se conduce el coche de cuatro ruedas. La mezcla es agarre −7 %, masa +7 %, potencia +8 %, carga aerodinámica −15 % y centro de gravedad un 3 % más atrás. El precio de la robustez es un 1,5 % más de tiempo con el coche nominal. Los intervalos de sorteo son decisiones de diseño, no datos medidos.
 
-Ahora el agente termina vueltas. La siguiente pregunta: **¿son buenas?**
+Ahora el agente termina casi todas las vueltas, también en circuitos que no ha visto. La siguiente pregunta: **¿son buenas?** Los modelos de las dos últimas columnas, el de coche fijo y el de coche variable, son los que mido en la [parte 3](../racerl-3-volta-optima/).
 
 ## Referencias y herramientas
 

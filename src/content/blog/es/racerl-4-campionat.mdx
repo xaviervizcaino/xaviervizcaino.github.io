@@ -26,24 +26,24 @@ import Championship from '../../../components/racer/es/Championship.astro';
 import Transformer from '../../../components/racer/es/Transformer.astro';
 import Reptile from '../../../components/racer/es/Reptile.astro';
 
-La última fase (de momento) imita un fin de semana de carreras: un piloto que llega a un circuito nuevo, practica y corre.
+La [parte 3](../racerl-3-volta-optima/) acaba con un modelo combinado: red grande, 312 m de vista y un coche que cambia. La última fase (de momento) lo lleva a un fin de semana de carreras: un piloto general llega a un circuito, practica en él y corre. Antes había que elegir la red y cambiar el coche GT por uno de F1.
 
 <Championship />
 
 ## ¿Qué red?
 
-Comparé seis arquitecturas, con 300 millones de pasos cada una:
+Comparé seis arquitecturas en las condiciones del modelo combinado (coche GT, piezas de la mitad A, una semilla), con 300 millones de pasos cada una. La distancia es la mediana en las 41 vueltas que completan las seis; el ritmo, la media de las diferencias emparejadas con la densa:
 
-| Red | Vueltas (de 58) | Distancia a la óptima |
-|---|---|---|
-| convoluciones + transformer | 54 | 9,4 % |
-| **transformer** | 57 | 10,4 % |
-| 3×512 densa | 54 | 11,7 % |
-| MLP residual (estilo [SimBa](https://arxiv.org/abs/2410.09754)) | 53 | 11,7 % |
-| con historial de estados | 50 | 13,3 % |
-| convoluciones | 54 | 14,5 % |
+| Red | Vueltas (de 58) | Distancia a la óptima | Ritmo contra 3×512 |
+|---|---|---|---|
+| convoluciones + transformer | 54 | 9,4 % | −1,8 % |
+| **transformer** | 57 | 10,4 % | −1,2 % |
+| 3×512 densa | 54 | 11,7 % | 0 |
+| MLP residual (estilo [SimBa](https://arxiv.org/abs/2410.09754)) | 53 | 11,7 % | −0,3 % |
+| con historial de los últimos 16 pasos | 50 | 13,3 % | +1,3 % |
+| convoluciones | 54 | 14,5 % | +2,2 % |
 
-Me quedé con el [transformer](https://arxiv.org/abs/1706.03762). Con una sola semilla, el orden entre las mejores no es firme.
+Me quedé con el [transformer](https://arxiv.org/abs/1706.03762): es el que completa más vueltas y el segundo más rápido. Con una sola semilla, el orden entre las mejores no es firme.
 
 <Transformer />
 
@@ -55,15 +55,17 @@ $$
 
 ## Un coche de F1 y un piloto
 
-Para comparar con tiempos reales creé un coche inspirado en la F1 actual (800 kg, 754 kW). Ajusté agarre, potencia y carga aerodinámica por Gauss-Newton sobre las vueltas de clasificación de ocho circuitos. No son datos de ningún equipo: no hay desgaste, gestión de energía, marchas ni DRS.
+Para comparar con tiempos reales creé un coche inspirado en la F1 actual (800 kg, 754 kW). Ajusté agarre, potencia y carga aerodinámica por Gauss-Newton para que la vuelta óptima del modelo se acercara a la vuelta de clasificación de ocho circuitos; el error final va del −4,8 % (Mónaco) al +3,2 % (Spielberg).
 
-El piloto general aprende con trozos de los 29 circuitos, transformados y recombinados, y con pistas inventadas, durante 1.200 millones de pasos: unos dieciocho meses de conducción. Es el mismo para todos los circuitos, y ha visto trozos del circuito donde va a correr. El coche también varía: por ejemplo agarre ±10 %, masa ±12 % y carga aerodinámica ±15 %.
+Este ajuste tiene un sesgo que he visto después: las vueltas simuladas salían a 10 m/s y las reales son lanzadas. Salir a 10 m/s cuesta un 3,6 % (mediana de los ocho), y para compensarlo el coche quedó más rápido de lo debido. No lo he vuelto a calibrar, y hay que tenerlo presente al comparar con la F1. No son datos de ningún equipo: no hay desgaste, gestión de energía, marchas ni DRS.
 
-Una primera versión del campeonato tenía dos pilotos, A y B, cada uno entrenado con la mitad de los circuitos durante 600 millones de pasos, y cada circuito lo corría el que **no lo había visto**. Los resultados que siguen son del piloto único; la comparación está en la clasificación.
+El piloto general aprende con trozos de los 29 circuitos, transformados y recombinados (1.024 pistas) y con 1.024 pistas inventadas, todas con relieve, durante 1.200 millones de pasos: unos dieciocho meses de conducción. Es el mismo para todos los circuitos, y ha visto trozos del circuito donde va a correr. El coche también varía: por ejemplo agarre ±10 %, masa ±12 % y carga aerodinámica ±15 %.
+
+Una primera versión del campeonato tenía dos pilotos, A y B, cada uno entrenado con piezas de la mitad de los circuitos y pistas inventadas durante 600 millones de pasos, y cada circuito lo corría el que **no lo había visto**. Los resultados que siguen son del piloto único; la comparación está en la clasificación.
 
 ### Ver cómo aprende
 
-Este es el piloto general aprendiendo, visto siempre en Monza. Al principio no se mueve; con 6 horas de conducción avanza muy despacio; con 29 llega a la primera chicane y no la pasa; con 87 completa la primera vuelta, en 2:35; y termina en 1:29,0 con salida parada.
+Este es el piloto general aprendiendo, visto siempre en Monza. Las horas suman las de los 4.096 coches en paralelo. Al principio no arranca; con 6 horas de conducción avanza muy despacio; entre las 12 y las 58 llega a la primera chicane y no la pasa; con 87 completa la primera vuelta, en 2:35; y termina en 1:29,0 con salida parada.
 
 <Video name="learning-monza" caption="Vídeo (rótulos en inglés): de no saber conducir a competir." />
 
@@ -85,9 +87,9 @@ $$
 
 <Reptile />
 
-Hago 150 meta-pasos con $k = 6$ actualizaciones de PPO; $\varepsilon$ baja linealmente de 0,5 a 0,05.
+Hago 150 meta-pasos con $k = 6$ actualizaciones de PPO; $\varepsilon$ baja linealmente de 0,5 a 0,05. Cada meta-paso practica en una pista de entrenamiento elegida al azar; los circuitos enteros del campeonato no se usan.
 
-Esta comparación es con el piloto A de la primera versión:
+Esta comparación es con el piloto A de la primera versión, en cuatro circuitos que no había visto. El tiempo es el de la mejor vuelta lanzada en 60 actualizaciones de práctica:
 
 | Circuito | Práctica normal | Más entrenamiento, sin meta | Meta-aprendido |
 |---|---|---|---|
@@ -96,19 +98,28 @@ Esta comparación es con el piloto A de la primera versión:
 | Shanghái | 95,08 s | 94,09 s | 93,00 s |
 | Singapur | 93,08 s | 92,41 s | 90,60 s |
 
-La columna del medio es el control: el meta-aprendido había entrenado un 79 % más. Del 2,5 % de mejora, aproximadamente la mitad viene de la experiencia extra y la otra mitad del método. A cambio, antes de practicar, el meta-aprendido solo completa vuelta en uno de los cuatro circuitos. Es una sola semilla.
+La columna del medio es el control: el meta-aprendido había entrenado 900 actualizaciones más (un 79 %), y el control hace las mismas de entrenamiento normal. Del 2,5 % de mejora, aproximadamente la mitad viene de la experiencia extra y la otra mitad del método. A cambio, antes de practicar, el meta-aprendido solo completa vuelta en uno de los cuatro circuitos; el control, en tres, y el piloto de partida, en los cuatro. Es una sola semilla.
 
 ## La práctica y la carrera
 
-Cada circuito tiene tres sesiones (60 actualizaciones, unas 350 horas de conducción), con un ritmo de aprendizaje más bajo y la exploración reabierta con un techo. Después de cada actualización se hace una vuelta de control.
+Ahora vuelve el piloto único, ya meta-aprendido. En cada circuito empieza una copia nueva, que hace tres sesiones solo en esa pista: 60 actualizaciones, unas 350 horas de conducción. Cambian algunas condiciones:
+
+| | Piloto general | Práctica |
+|---|---|---|
+| Ritmo de aprendizaje | 3·10⁻⁴, hasta el 10 % | 10⁻⁴, hasta el 30 % |
+| Margen al borde al entrenar | 1,5 m | 1 m |
+| Variación del coche | 14 parámetros | masa ±12 %, agarre ±3 % |
+| Exploración (desviación de volante y pedal) | se aprende libremente | reabierta a 0,05 y 0,14, con un techo de 0,2 |
+
+Antes de empezar y después de cada actualización se hace un control con el coche nominal, ligero y sin ruido: tres vueltas seguidas, una desde parado y dos lanzadas. Cuenta la mejor lanzada, si acaba las tres. El tiempo «practicado» de un circuito es el mejor de los 61 controles.
 
 ### Cómo se especializa
 
-Cada gráfico pequeño es un circuito: la distancia a la óptima después de cada actualización de práctica. La práctica en sí añade poco (un 0,75 % de mediana en los 20 circuitos donde ya completaba la vuelta antes de practicar; en los otros cinco la necesitó para completarla). La mayor parte de la diferencia con el piloto sin practicar ya está desde el principio, con los pesos meta-aprendidos, que además han entrenado más.
+Cada gráfico pequeño es un circuito: la distancia a la óptima después de cada actualización de práctica. La práctica en sí añade poco (un 0,75 % de mediana en los 20 circuitos donde ya completaba la vuelta antes de practicar; en los otros cinco la necesitó para completarla). La mayor parte de la diferencia con el piloto sin practicar ya está desde el principio, con los pesos meta-aprendidos, que además han entrenado más (900 actualizaciones, un 39 %). En Montmeló, el mejor control es incluso el de antes de practicar.
 
 <Chart img={practice} alt="Evolución de la distancia a la óptima durante la práctica, en los 25 circuitos" />
 
-La carrera es con salida parada, distancia completa y el combustible que se va gastando. No hay tráfico. **Las 25 carreras se terminaron**, con un matiz: las vueltas de control se hacen con el coche ligero y la carrera sale con el depósito lleno. En Montmeló los pesos más rápidos se salían en la primera vuelta, así que allí corre con los más rápidos que llegan a la bandera (79,21 s en la vuelta de control, frente a 78,98 s). Este es Montmeló, 66 vueltas:
+La carrera es con salida parada, distancia completa (305 km, 260 en Mónaco) y 100 kg de combustible que se van gastando. No hay tráfico. **Las 25 carreras se terminaron**, con un matiz: las vueltas de control se hacen con el coche ligero y la carrera sale con el depósito lleno. En Montmeló los pesos más rápidos se salían en la primera vuelta, así que allí corre con los más rápidos, de entre los guardados, que llegan a la bandera (79,21 s en la vuelta de control, frente a 78,98 s). Este es Montmeló, 66 vueltas:
 
 <Image src={cursa} alt="Tiempo por vuelta en la carrera de Montmeló" />
 
@@ -118,22 +129,22 @@ El tiempo baja sobre todo porque el coche se aligera.
 
 <Chart img={gap} alt="Distancia a la vuelta óptima lanzada en cada circuito: piloto general sin practicar, agente especializado y vuelta real de F1" />
 
-Mediana de los circuitos, vuelta lanzada:
+Mediana de los circuitos, vuelta lanzada tanto del agente como de la óptima y de la real. (La parte 3 comparaba vueltas saliendo a 10 m/s y con el coche GT: aquellos porcentajes no se pueden poner al lado de estos.) La vuelta real es la más rápida de la clasificación con datos en OpenF1. En seis circuitos no es comparable: Las Vegas (en mojado), Bakú (vuelta de carrera), Melbourne, Montmeló y Yas Marina (trazado antiguo) y Zandvoort (peraltes).
 
-| | contra la óptima | contra la F1 real |
-|---|---|---|
-| sin practicar (23 circuitos) | +12,6 % | +7,7 % |
-| meta-aprendido y practicado (25 circuitos) | +6,4 % | +2,0 % |
+| | contra la óptima | contra la F1 real | contra la F1, solo comparables |
+|---|---|---|---|
+| sin practicar (23 circuitos) | +12,6 % | +7,7 % | +7,5 % (17 circuitos) |
+| meta-aprendido y practicado (25 circuitos) | +6,4 % | +2,0 % | +1,6 % (19 circuitos) |
 
-Sin practicar no completa la vuelta en Mónaco ni en Shanghái, y por eso la primera fila tiene 23. El mejor es Shanghái (+4,4 % de la óptima) y el peor Mónaco (+13,8 %). Entre los circuitos comparables, en Sakhir y São Paulo es más rápido que la vuelta real. Las vueltas reales de F1 son un 5,2 % más lentas que la óptima del simulador (mediana de los circuitos comparables), y por eso las dos columnas son tan distintas.
+Sin practicar no completa la vuelta en Mónaco ni en Shanghái, y por eso la primera fila tiene 23; en esos mismos 23, el practicado también queda en +6,4 %. El mejor es Shanghái (+4,4 % de la óptima) y el peor Mónaco (+13,8 %). Entre los circuitos comparables, en Sakhir y São Paulo es más rápido que la vuelta real. Las vueltas reales de F1 son un 5,2 % más lentas que la óptima del simulador (mediana de los circuitos comparables), y por eso las columnas son tan distintas. Una parte es del sesgo de calibración explicado antes; otra, que el coche simulado no tiene desgaste ni límites de energía y la óptima aprovecha toda la pista sin ningún error.
 
 Con los dos pilotos de la primera versión las medianas eran +7,3 % y +2,5 %. El piloto único es más rápido en 22 de los 25 circuitos (0,85 s por vuelta de mediana), pero ha entrenado el doble y con trozos de los mismos circuitos donde corre: no dice nada sobre circuitos que no haya visto nunca.
 
-<Callout title="Cuidado con la comparación con la F1">El coche es un modelo, algunos trazados no son el actual, en Las Vegas la clasificación real fue en mojado, no modelo los peraltes y 350 horas de práctica son mucho más que un fin de semana.</Callout>
+<Callout title="Cuidado con la comparación con la F1">El coche es un modelo y quedó calibrado demasiado rápido, algunos trazados no son el actual, en Las Vegas la clasificación real fue en mojado, no modelo los peraltes y 350 horas de práctica son mucho más que un fin de semana.</Callout>
 
 ### Cómo conduce
 
-Comparado con la óptima, pasa menos distancia a fondo en los 25 circuitos y frena durante más metros en 24. En la curva más lenta suele ir más despacio.
+Comparado con la óptima, pasa menos distancia a fondo en los 25 circuitos y frena durante más metros en 24. En la curva más lenta va más despacio en 20 de los 25.
 
 <Chart img={behaviour} alt="Velocidad punta, curva más lenta, distancia a fondo y distancia frenando, agente contra vuelta óptima" />
 
@@ -161,11 +172,11 @@ Si se borran las curvas de las entradas, en Monza nunca pide una frenada fuerte.
 
 <Chart img={xaiNeeds} alt="Qué pasa cuando conduce sin ver parte de la información, en cuatro circuitos" />
 
-La prueba más directa es ocultarle cosas y dejarlo conducir:
+La prueba más directa es ocultarle cosas y dejarlo conducir tres vueltas en Monza, Mónaco, Spa y Suzuka, con el agente especializado de cada circuito:
 
 - con 96 m de pista visible o menos no completa las vueltas en ninguno de los cuatro circuitos; le bastan 128 en tres, y Suzuka necesita 176;
 - sin pendiente ni cambios de rasante conduce casi igual (entre −0,04 y +0,20 s por vuelta);
-- sin velocidad, derivas, controles anteriores, posición, bordes o curvatura se sale, hace un trompo o se para.
+- sin velocidad, velocidad lateral y de guiñada, derivas, controles anteriores, posición, bordes o curvatura se sale, hace un trompo o se para.
 
 Quitar un grupo de entradas lo pone en una situación que nunca ha visto: indica que depende de él, no cuánto.
 
@@ -175,6 +186,7 @@ Quitar un grupo de entradas lo pone en una situación que nunca ha visto: indica
 
 - Entender por qué no aprovecha todo el ancho.
 - Saber cuánto de la mejora del piloto único viene de entrenar más y cuánto de haber visto los circuitos.
+- Volver a calibrar el coche de F1 con vueltas lanzadas.
 - Repetir las comparaciones con más semillas.
 
 ## Referencias y herramientas

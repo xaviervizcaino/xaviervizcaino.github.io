@@ -17,19 +17,19 @@ import Pieces from '../../../components/racer/Pieces.astro';
 import Vehicles from '../../../components/racer/Vehicles.astro';
 
 
-Un agent entrenat en un sol circuit el pot memoritzar. Volia que aprengués a **conduir**. En termes formals: entrenar sobre una distribució de tasques $p(\mathcal{T})$ i avaluar en tasques que no n'han format part.
+A la [part 1](../racerl-1-simulador/) un agent completava Montmeló, però només havia conduït allà. Un agent entrenat en un sol circuit el pot memoritzar. Volia que aprengués a **conduir**. En termes formals: entrenar sobre una distribució de tasques $p(\mathcal{T})$ i avaluar en tasques que no n'han format part.
 
 $$
 \max_\theta\ \mathbb{E}_{\mathcal{T}\sim p_{\text{train}}} \big[J_{\mathcal{T}}(\theta)\big], \qquad \text{mesurat a } \mathcal{T} \sim p_{\text{test}}
 $$
 
-La diferència entre $p_{\text{train}}$ i $p_{\text{test}}$ és el forat de generalització.
+La diferència entre $p_{\text{train}}$ i $p_{\text{test}}$ és el que crea el forat de generalització: el que l'agent perd en passar d'uns circuits als altres. En aquesta part el cotxe, la recompensa i PPO són els de la part 1 fins que digui el contrari; cada model entrena 600 milions de passos.
 
 ## Primer intent: circuits a l'atzar
 
-Vaig escriure un generador de circuits tancats, reproduïble per llavor, amb dos estils: polígons amb vèrtexs arrodonits per arcs, i corbes radials $r(\theta)$ amb harmònics suaus. Cada episodi tocava un circuit diferent.
+Vaig escriure un generador de circuits tancats, reproduïble per llavor, amb dos estils: polígons amb vèrtexs arrodonits per arcs, i corbes radials $r(\theta)$ amb harmònics suaus. Cada episodi sorteja un dels 128 circuits d'entrenament.
 
-L'examen són els circuits reals de Fórmula 1, en els dos sentits.
+L'examen són els circuits reals de Fórmula 1, que l'agent no ha vist mai: una volta des de parat, sense sortir de la pista. Cada circuit es fa dues vegades, tal com és i **emmirallat** (esquerra per dreta), que per al cotxe és un altre circuit. Els 25 del calendari (2025 i Madrid 2026) donen 50 voltes. Amb quatre d'antics (Hockenheim, Nürburgring, Sepang i Sotxi) són 29 circuits i **58 voltes**, l'examen de la resta de la sèrie.
 
 <Image src={circuits} alt="Els circuits reals de la prova" />
 
@@ -39,10 +39,23 @@ El resultat va ser dolent. Una segona versió del generador, amb forquetes més 
 
 | Prova | Generador v1 | Generador v2 |
 |---|---|---|
-| 33 circuits de prova | 27 i 28 voltes | 29 i 27 voltes |
+| 33 circuits de prova (Montmeló i 32 d'inventats nous) | 27 i 28 voltes | 29 i 27 voltes |
 | 50 voltes en circuits de F1 | 6 i 8 | 11 i 4 |
 
-Són dues llavors per generador, i la variació entre llavors és tan gran com l'efecte. Sovint fallaven a la primera frenada forta, fins i tot a velocitats que els circuits inventats també cobrien. La causa d'aquest forat continua oberta.
+Són dues llavors per generador, i la variació entre llavors és tan gran com l'efecte. Sovint fallaven a la primera frenada forta, fins i tot a velocitats que els circuits inventats també cobrien. En aquell moment no en sabia la causa; la resta de la part és la recerca.
+
+### Més varietat
+
+La primera sospita: pocs circuits i massa fàcils. Una tercera versió del generador hi va afegir xicanes de debò i radis de fins a 10 m, i vaig provar de fer-ne més:
+
+| Circuits d'entrenament | Passos | Voltes de 58 (dues llavors) |
+|---|---|---|
+| 128 | 600 M | 18 i 21 |
+| 1.024 | 600 M | 39 i 25 |
+| 4.096 | 600 M | 28 i 25 |
+| 1.024 | 1.200 M | 22 i 15 |
+
+La varietat ajuda, però s'estanca cap a la meitat de les voltes, i entrenar el doble no va millorar res. No era només qüestió de quantitat.
 
 ## Peces de circuits reals
 
@@ -56,27 +69,39 @@ Cada peça es descriu amb curvatura $\kappa(s)$ i amplades. Deformar la curvatur
 
 Alguns es creuen, com Suzuka. No passa res: l'entorn només projecta el cotxe localment.
 
-Per evitar contaminació, els circuits es divideixen en dues meitats, **A i B**: una validació creuada de dos plecs. El que interessa és com condueix el model d'A als circuits de B, i al revés.
+Per evitar contaminació, els 29 circuits es divideixen en dues meitats, **A i B** (15 i 14): una validació creuada de dos plecs. Cada model entrena amb 1.024 circuits fets només amb peces de la seva meitat. El que interessa és com condueix el model d'A als circuits de B, i al revés.
 
-## Marges, pianos i relleu
+Per si soles, les peces no van resoldre res: 29 i 35 voltes de 58 en circuits no vistos, com els circuits inventats. I els quatre models sortien de pista als mateixos llocs, fins i tot en circuits dels quals tenien peces.
 
-Voltes completades de 58, mitjana de quatre models (2 plecs × 2 llavors):
+## Marges, pianos i una curvatura que enganyava
 
-| Entrenament amb peces | Voltes |
-|---|---|
-| base | 33,5 |
-| amb marge de seguretat d'1,5 m | 46 |
-| amb marge i 1 m de pianos | 54 |
+Aquests són els canvis que sí que van moure el resultat. La primera columna és la mitjana de quatre models (2 plecs × 2 llavors) en les 58 voltes, també les de la meitat pròpia. La segona només compta circuits **no vistos**: el model d'A als de B més el de B als d'A, per a cada llavor.
 
-El marge obliga a entrenar en una pista més estreta que la de l'examen. Els pianos ajuden, però cal dir que també eixamplen la pista on s'avalua.
+| Entrenament amb peces | Voltes de 58 | Només no vistos |
+|---|---|---|
+| base | 33,5 | 29 i 35 |
+| marge de seguretat d'1,5 m | 46,0 | 46 i 43 |
+| marge i 1 m de pianos | 46,3 | 48 i 45 |
+| els mateixos pesos, amb la curvatura corregida | 54,8 | 54 i 54 |
+| entrenats de nou amb la curvatura corregida | 53,8 | 53 i 51 |
 
-Després vaig afegir **relleu**, amb altures reals d'[OpenF1](https://openf1.org). El pendent entra com a component de la gravetat i la curvatura vertical $\kappa_v = d^2z/ds^2$ modifica la càrrega normal, aproximadament $g_n \approx g\cos\theta + v^2 \kappa_v$.
+**El marge.** En entrenar, l'episodi es talla a 1,5 m de la vora; a l'examen, a 0,5 m. L'agent aprèn en una pista més estreta que la de l'examen i li queda espai per a l'error. El preu és un 2,3 % més de temps per volta. Amb pianos vaig provar quatre marges: 0,5, 1, 1,5 i 2 m donen 32,8, 40,8, 46,3 i 47,8 voltes. El de 2 m gairebé no en guanya i és més lent, i em vaig quedar amb 1,5 m.
 
-En circuits amb altura, els models entrenats en pla completaven 50 voltes; els entrenats amb relleu, 54; i els entrenats amb relleu **sense observar el pendent**, 56. Sembla que importa més haver-ho practicat que veure-ho, tot i que quatre models no donen per fer-ne una llei. Més tard ho he comprovat amb el transformer de la [part 4](../racerl-4-campionat/): sense pendent ni rasants condueix gairebé igual.
+**Els pianos.** Afegeixen 1 m útil per banda als revolts de menys de 150 m de radi, amb la mateixa adherència que l'asfalt, tant a l'entrenament com a l'examen. Fan la pista més realista, però no van sumar voltes de manera clara. Aquesta fila tampoc no és exactament la mateixa prova que l'anterior: entremig vaig corregir la càrrega d'alguns circuits, on la interpolació s'inflava fins a 57 m a les rectes llargues. En els traçats corregits i amb pianos, els models de la segona fila també fan 46,0 voltes.
+
+**La curvatura.** El salt més instructiu no va venir d'entrenar. L'agent llegia una curvatura filtrada, però conduïa per la pista sense filtrar: on el radi real era de 5-8 m, ell en veia 11-13. Veia els revolts més oberts del que eren. Amb un filtre més curt (5 m), els mateixos pesos van passar de 46,3 a 54,8 voltes, i tornar a entrenar no hi va afegir res.
+
+Bona part del forat del principi, doncs, tenia dues causes: massa poc marge i una observació que no deia la veritat. Mònaco continua sent el circuit més difícil.
+
+## Relleu
+
+Després vaig afegir **relleu**. Els 25 circuits del calendari tenen altures reals d'[OpenF1](https://openf1.org); dels quatre antics no n'hi ha dades i es queden plans. Els circuits d'entrenament reben un relleu inventat, amb 5-80 m de desnivell i pendents de fins a un 15 % aproximadament. El pendent entra com a component de la gravetat i la curvatura vertical $\kappa_v = d^2z/ds^2$ modifica la càrrega normal, aproximadament $g_n \approx g\cos\theta + v^2 \kappa_v$: un canvi de rasant descarrega el cotxe i una fondalada el carrega. No hi ha peralts.
+
+En circuits amb altura, els models entrenats en pla completaven 50,3 voltes de 58; els entrenats amb relleu, 53,8; i els entrenats amb relleu **sense observar el pendent**, 55,8. Els que el veuen són un 1,9 % més ràpids, però si se'ls amaga un cop entrenats el temps no canvia (−0,1 %), així que el guany no es pot atribuir a aquest senyal. Sembla que importa més haver-ho practicat que veure-ho, tot i que quatre models no donen per fer-ne una llei. D'aquí endavant tots els models observen el pendent dels mateixos 25 punts i la curvatura vertical: 62 entrades en lloc de 36. Més tard ho he comprovat amb el transformer de la [part 4](../racerl-4-campionat/): sense pendent ni rasants condueix gairebé igual.
 
 ## De dues rodes a quatre
 
-El model de bicicleta és massa amable. El substitut té **quatre rodes**, cadascuna amb la seva càrrega i la seva el·lipse de fricció.
+El model de bicicleta és massa amable: els models amb relleu que hi feien 53,8 voltes en fan 40,8 quan condueixen el cotxe més realista que ve ara. El substitut té **quatre rodes**, cadascuna amb la seva càrrega i la seva el·lipse de fricció.
 
 <Vehicles />
 
@@ -100,9 +125,11 @@ El diferencial i la diferència de forces entre costats afegeixen moments de gui
 
 ## Un cotxe que canvia
 
-Amb [randomització de domini](https://arxiv.org/abs/1703.06907), cada episodi d'entrenament sorteja el cotxe: cada paràmetre $\phi_i$ (adherència, massa, centre de gravetat, rigidesa, potència, frens, aerodinàmica) es multiplica per un factor uniforme $\mathcal{U}(1-w_i,\ 1+w_i)$. **L'agent no sap quin li ha tocat**, així que ha de trobar una política robusta.
+Amb [randomització de domini](https://arxiv.org/abs/1703.06907), cada episodi d'entrenament sorteja el cotxe: cada paràmetre $\phi_i$ (adherència, massa, centre de gravetat, rigidesa, potència, frens, aerodinàmica) es multiplica per un factor uniforme $\mathcal{U}(1-w_i,\ 1+w_i)$. **L'agent no sap quin li ha tocat**, així que ha de trobar una política robusta. Els intervals van del ±3 % (equilibri d'adherència entre eixos) al ±20 % (longitud de relaxació); adherència, massa, potència i frens varien un ±10 % i la càrrega aerodinàmica un ±15 %.
 
 <Image src={robustesa} alt="Voltes completades per cada tipus d'entrenament i cotxe de prova" />
+
+Voltes de 58, mitjana de quatre models per columna, amb altura real i sortida parada. Els tres grups comparteixen xarxa, circuits d'entrenament i nombre de passos:
 
 | Cotxe de prova | Entrenat amb bicicleta | Quatre rodes | Cotxe variable |
 |---|---|---|---|
@@ -112,9 +139,9 @@ Amb [randomització de domini](https://arxiv.org/abs/1703.06907), cada episodi d
 | massa +10 % | 12,3 | 32,8 | 49,3 |
 | mescla de canvis | 4,0 | 18,0 | 42,5 |
 
-Sempre es condueix el cotxe de quatre rodes. El preu de la robustesa és un 1,5 % més de temps amb el cotxe nominal. Els intervals de sorteig són decisions de disseny, no dades mesurades.
+Sempre es condueix el cotxe de quatre rodes. La mescla és adherència −7 %, massa +7 %, potència +8 %, càrrega aerodinàmica −15 % i centre de gravetat un 3 % més enrere. El preu de la robustesa és un 1,5 % més de temps amb el cotxe nominal. Els intervals de sorteig són decisions de disseny, no dades mesurades.
 
-Ara l'agent acaba voltes. La pregunta següent: **són bones?**
+Ara l'agent acaba gairebé totes les voltes, també en circuits que no ha vist. La pregunta següent: **són bones?** Els models de les dues últimes columnes, el de cotxe fix i el de cotxe variable, són els que mesuro a la [part 3](../racerl-3-volta-optima/).
 
 
 ## Referències i eines

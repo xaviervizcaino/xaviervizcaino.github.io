@@ -21,6 +21,13 @@ Pot un agent aprendre a anar ràpid en un circuit? I en un que no ha vist mai? R
 
 La idea d'aprendre a competir amb aprenentatge per reforç té precedents forts: [Fuchs et al. (2021)](https://arxiv.org/abs/2008.07971) van superar temps humans a Gran Turismo Sport, i [GT Sophy](https://www.nature.com/articles/s41586-021-04357-7) va guanyar els millors pilots del joc. Aquí l'escala és la d'un projecte personal, amb un simulador propi i una sola GPU.
 
+La sèrie explica **un sol projecte**, en l'ordre en què s'ha fet. Cada part comença on acaba l'anterior:
+
+1. **El simulador i el primer agent** (aquesta part): un cotxe, un circuit, una volta.
+2. [Generalitzar](../racerl-2-generalitzar/): molts circuits d'entrenament i un cotxe que canvia.
+3. [La volta òptima](../racerl-3-volta-optima/): quant li falta a l'agent i on ho perd.
+4. [El campionat](../racerl-4-campionat/): un cotxe de F1, un pilot general, pràctica i cursa.
+
 ## El problema com a RL
 
 En aprenentatge per reforç, un **agent** interactua amb un **entorn** en passos discrets. A cada pas observa $o_t$, tria una acció $a_t \sim \pi_\theta(\cdot \mid o_t)$ i rep una recompensa $r_t$.
@@ -33,7 +40,7 @@ $$
 J(\theta) = \mathbb{E}_{\pi_\theta}\left[\sum_{t=0}^{T} \gamma^t r_t\right]
 $$
 
-Formalment és un procés de decisió de Markov. Més endavant, quan el cotxe canvia sense que l'agent ho sàpiga, passa a ser parcialment observable.
+Formalment és un procés de decisió de Markov, però l'agent no en veu tot l'estat: de la pista, només en rep els pròxims 192 m. Estrictament, doncs, és parcialment observable, i encara més a la part 2, quan el cotxe canvia sense que ell ho sàpiga.
 
 ## Per què un simulador propi
 
@@ -77,6 +84,8 @@ $$
 \left(\frac{F_x}{\mu F_z}\right)^2 + \left(\frac{F_y}{\mu F_z}\right)^2 \le 1
 $$
 
+Al codi, la força longitudinal té prioritat: $F_x$ es limita a $\mu F_z$ i la lateral es multiplica per $\sqrt{1 - (F_x/\mu F_z)^2}$. Com que $\mu$ és la mateixa en les dues direccions, aquí l'el·lipse és un cercle.
+
 <Image src={pneumatic} alt="Corbes de força lateral per a tres càrregues i el·lipse de fricció" />
 
 Els angles de deriva no responen a l'instant: $\dot\alpha' = (v_x/\sigma)(\alpha - \alpha')$, on $\sigma$ és la longitud de relaxació.
@@ -89,18 +98,21 @@ $$
 F_{zf} = \frac{m g\, b}{L} - \frac{m a_x h}{L} + D_f, \qquad F_{zr} = \frac{m g\, a}{L} + \frac{m a_x h}{L} + D_r
 $$
 
-El motor és de tracció posterior, limitat per força i potència. A molt baixa velocitat el model es barreja amb un de cinemàtic per evitar singularitats. La integració és Runge-Kutta d'ordre 4 cada 5 ms i l'agent decideix cada 40 ms.
+L'acceleració $a_x$ depèn de les forces, i les forces de la càrrega: es resol amb tres iteracions de punt fix. La tracció és posterior, limitada per força i potència. Entre 3 i 1 m/s el model es barreja amb un de cinemàtic, i per sota d'1 m/s només queda aquest, per evitar singularitats. La integració és Runge-Kutta d'ordre 4 cada 5 ms i l'agent decideix cada 40 ms: vuit passos de física per decisió.
 
 | Paràmetre del cotxe GT | Valor |
 |---|---|
 | Massa / inèrcia en guinyada | 1.300 kg / 1.900 kg·m² |
 | Potència màxima | 400 kW |
 | $C_dA$ / $C_lA$ | 0,70 / 1,20 m² |
-| $\mu_0$ | 1,5 |
+| $\mu_0$ / $k$ / $F_{z0}$ | 1,5 / 0,12 / 4.500 N per eix |
+| $B$ / $C$ / $E$ | 11 / 1,35 / −0,5 |
+| Longitud de relaxació $\sigma$ | 0,35 m |
+| Batalla / altura del centre de gravetat | 2,80 m / 0,45 m |
 
 ## La pista
 
-El primer circuit és Montmeló, de [TUMFTM racetrack-database](https://github.com/TUMFTM/racetrack-database) (LGPL-3.0). La línia central es remostreja amb un spline periòdic i es precalculen orientació, curvatura i amplades.
+El primer circuit és Montmeló, de [TUMFTM racetrack-database](https://github.com/TUMFTM/racetrack-database) (LGPL-3.0). La línia central es remostreja amb un spline periòdic i es precalculen orientació, curvatura i amplades. La curvatura es filtra una mica per treure'n soroll, un detall que a la part 2 resultarà important. De moment la pista és plana i sense pianos.
 
 <Image src={pista} alt="Traçat de Montmeló i curvatura al llarg de la volta" />
 
@@ -120,21 +132,35 @@ L'observació són **36 valors**, escalats a ordre 1:
 | Desviació, orientació, distància a les vores | 4 |
 | Curvatura en 25 punts, cada 8 m | 25 |
 
-L'acció són volant i pedal, amb límits de velocitat de canvi. L'episodi s'acaba si surt de la pista, va al revés, fa un trompo, completa la volta o arriba al límit de passos.
+L'acció són volant i pedal, amb límits de velocitat de canvi. L'episodi s'acaba si surt de la pista (el centre del cotxe a menys de 0,5 m de la vora), va al revés o fa un trompo (més d'1 rad d'error d'orientació), completa la volta o arriba al límit de passos.
+
+L'agent no aprèn en les mateixes condicions en què s'examina:
+
+| | Entrenament | Examen |
+|---|---|---|
+| Sortida | punt a l'atzar de la volta, fins a 1 m del centre i 0,1 rad de desviació, de 0 a 25 m/s | línia de sortida, centrat i parat |
+| Acció | sortejada de la política | la mitjana de la política |
+| Durada màxima | 60 s (1.500 passos) | prou per a una volta sencera |
+
+En 60 s no hi cap una volta a Montmeló. L'agent aprèn a trossos i no en fa una de sencera fins a l'examen.
 
 ## La recompensa
 
 $$
-r_t = 0.1\,\Delta s - 0.02\,\dot\delta^2 - 0.005\,\dot p^2 - \max(|\beta| - 0.12,\ 0)^2 - c_{\text{final}}
+\begin{aligned}
+r_t ={} & 0.1\,\Delta s - 0.02\left(\frac{\Delta\delta}{\Delta\delta_{\max}}\right)^2 \\
+& - 0.005\left(\frac{\Delta p}{\Delta p_{\max}}\right)^2 \\
+& - \max(|\beta| - 0.12,\ 0)^2 - c_{\text{final}}
+\end{aligned}
 $$
 
-$\Delta s$ és l'avanç sobre la línia central, $\beta$ l'angle de derrapatge i $c_{\text{final}}$ la penalització per acabar malament.
+$\Delta s$ són els metres avançats sobre la línia central en un pas. $\Delta\delta$ i $\Delta p$ són els canvis de volant i pedal, dividits pel màxim que permeten els actuadors en 40 ms (1,2 rad/s i 6 s⁻¹). $\beta$ és l'angle de derrapatge del cotxe, en radians. $c_{\text{final}}$ val 10 si l'episodi acaba malament (fora de pista, al revés o trompo) i 0 si no: equival a perdre 100 m d'avanç.
 
 <Callout title="La primera trampa">Sense la penalització de derrapatge, l'agent aprenia a frenar a les forquetes lliscant fins a quedar-se parat.</Callout>
 
 ## L'algorisme: PPO
 
-Faig servir [PPO](https://arxiv.org/abs/1707.06347), un mètode actor-crític. L'**actor** és la política (una gaussiana sobre volant i pedal) i el **crític** estima el valor $V_\phi(o)$. Està escrit directament en JAX, amb un [Adam](https://arxiv.org/abs/1412.6980) propi.
+Faig servir [PPO](https://arxiv.org/abs/1707.06347), un mètode actor-crític. L'**actor** és la política: una gaussiana sobre volant i pedal, amb una desviació que s'aprèn però que no depèn de l'observació. El **crític** estima el valor $V_\phi(o)$. Són dues xarxes separades. Està escrit directament en JAX, amb un [Adam](https://arxiv.org/abs/1412.6980) propi.
 
 <PPOLoop />
 
@@ -144,12 +170,14 @@ $$
 \delta_t = r_t + \gamma V(o_{t+1}) - V(o_t), \qquad \hat A_t = \sum_{l \ge 0} (\gamma\lambda)^l\, \delta_{t+l}
 $$
 
+Aquí $\delta_t$ és l'error de diferència temporal, no el volant. Si el pas acaba l'episodi, $V(o_{t+1})$ val zero i la suma s'atura. El crític aprèn el retorn $R_t = \hat A_t + V(o_t)$.
+
 PPO evita canvis massa grans de la política retallant el quocient $\rho_t = \pi_\theta(a_t|o_t) / \pi_{\theta_{old}}(a_t|o_t)$:
 
 $$
 \begin{aligned}
 L_{clip} &= -\hat{\mathbb{E}}\big[\min(\rho_t \hat A_t,\ \text{clip}(\rho_t, 1\pm\epsilon)\,\hat A_t)\big] \\
-L &= L_{clip} + \tfrac{c_v}{2}(V_\phi - R_t)^2 - c_e\, H[\pi_\theta]
+L &= L_{clip} + \tfrac{c_v}{2}\,\hat{\mathbb{E}}\big[(V_\phi(o_t) - R_t)^2\big] - c_e\, H[\pi_\theta]
 \end{aligned}
 $$
 
@@ -167,7 +195,7 @@ Amb $\gamma = 0{,}995$ a 25 Hz, l'horitzó efectiu $1/(1-\gamma)$ és d'uns 8 se
 
 ## El primer resultat
 
-Amb el cotxe GT i 600 milions de passos: **125,0 s** a Montmeló des de parat, a uns 1,4 g laterals.
+Les condicions: cotxe GT amb el model de bicicleta, pista plana, 600 milions de passos, una sola llavor, i entrenament i examen al mateix circuit. El resultat: **125,0 s** a Montmeló des de parat, a uns 1,4 g laterals. (No es pot comparar amb els temps de la part 3, on el cotxe té quatre rodes i la pista, relleu i pianos.)
 
 No era una bona volta. La traçada serpentejava uns ±4 m i el pedal era molt nerviós. A més, el límit de temps es tractava com un final d'episodi, sense *bootstrap*, una simplificació coneguda. Però completava, i ja es podia preguntar: **què passa en un circuit que no ha vist mai?**
 

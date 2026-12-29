@@ -20,6 +20,13 @@ Can an agent learn to drive fast on a race track? And on one it has never seen? 
 
 Learning to race with reinforcement learning has strong precedents: [Fuchs et al. (2021)](https://arxiv.org/abs/2008.07971) beat human lap times in Gran Turismo Sport, and [GT Sophy](https://www.nature.com/articles/s41586-021-04357-7) defeated the best players of the game. This is the scale of a personal project, with my own simulator and a single GPU.
 
+The series tells the story of **a single project**, in the order it was done. Each part starts where the previous one ends:
+
+1. **The simulator and the first agent** (this part): one car, one circuit, one lap.
+2. [Generalising](../racerl-2-generalitzar/): many training circuits and a car that changes.
+3. [The optimal lap](../racerl-3-volta-optima/): how far off the agent is and where it loses time.
+4. [The championship](../racerl-4-campionat/): an F1 car, a general driver, practice and race.
+
 ## The problem as RL
 
 In reinforcement learning an **agent** interacts with an **environment** in discrete steps. At each step it observes $o_t$, picks an action $a_t \sim \pi_\theta(\cdot \mid o_t)$ and receives a reward $r_t$.
@@ -32,7 +39,7 @@ $$
 J(\theta) = \mathbb{E}_{\pi_\theta}\left[\sum_{t=0}^{T} \gamma^t r_t\right]
 $$
 
-Formally it is a Markov decision process. Later, when the car changes without the agent knowing, it becomes partially observable.
+Formally it is a Markov decision process, but the agent does not see the whole state: of the track, it only gets the next 192 m. Strictly speaking it is therefore partially observable, and more so in part 2, when the car changes without the agent knowing.
 
 ## Why my own simulator
 
@@ -76,6 +83,8 @@ $$
 \left(\frac{F_x}{\mu F_z}\right)^2 + \left(\frac{F_y}{\mu F_z}\right)^2 \le 1
 $$
 
+In the code, longitudinal force has priority: $F_x$ is limited to $\mu F_z$ and lateral force is multiplied by $\sqrt{1 - (F_x/\mu F_z)^2}$. As $\mu$ is the same in both directions, the ellipse is a circle here.
+
 <Image src={pneumatic} alt="Lateral force curves for three loads and the friction ellipse" />
 
 Slip angles do not respond instantly: $\dot\alpha' = (v_x/\sigma)(\alpha - \alpha')$, where $\sigma$ is the relaxation length.
@@ -88,18 +97,21 @@ $$
 F_{zf} = \frac{m g\, b}{L} - \frac{m a_x h}{L} + D_f, \qquad F_{zr} = \frac{m g\, a}{L} + \frac{m a_x h}{L} + D_r
 $$
 
-The car is rear-wheel drive, limited by force and power. At very low speed the model blends into a kinematic one to avoid singularities. Integration is fourth-order Runge-Kutta every 5 ms, and the agent decides every 40 ms.
+The acceleration $a_x$ depends on the forces, and the forces on the load: this is solved with three fixed-point iterations. The car is rear-wheel drive, limited by force and power. Between 3 and 1 m/s the model blends into a kinematic one, and below 1 m/s only that one is left, to avoid singularities. Integration is fourth-order Runge-Kutta every 5 ms, and the agent decides every 40 ms: eight physics steps per decision.
 
 | GT car parameter | Value |
 |---|---|
 | Mass / yaw inertia | 1,300 kg / 1,900 kg·m² |
 | Maximum power | 400 kW |
 | $C_dA$ / $C_lA$ | 0.70 / 1.20 m² |
-| $\mu_0$ | 1.5 |
+| $\mu_0$ / $k$ / $F_{z0}$ | 1.5 / 0.12 / 4,500 N per axle |
+| $B$ / $C$ / $E$ | 11 / 1.35 / −0.5 |
+| Relaxation length $\sigma$ | 0.35 m |
+| Wheelbase / centre of gravity height | 2.80 m / 0.45 m |
 
 ## The track
 
-The first circuit is Montmeló, from [TUMFTM racetrack-database](https://github.com/TUMFTM/racetrack-database) (LGPL-3.0). The centreline is resampled with a periodic spline, and heading, curvature and widths are precomputed.
+The first circuit is Montmeló, from [TUMFTM racetrack-database](https://github.com/TUMFTM/racetrack-database) (LGPL-3.0). The centreline is resampled with a periodic spline, and heading, curvature and widths are precomputed. Curvature is lightly filtered to remove noise, a detail that will turn out to matter in part 2. For now the track is flat and has no kerbs.
 
 <Image src={pista} alt="Montmeló layout and curvature along the lap" />
 
@@ -119,21 +131,35 @@ The observation has **36 values**, scaled to order 1:
 | Offset, heading, distance to edges | 4 |
 | Curvature at 25 points, every 8 m | 25 |
 
-The action is steering and pedal, with rate limits. The episode ends if the car leaves the track, drives backwards, spins, completes the lap or reaches the step limit.
+The action is steering and pedal, with rate limits. The episode ends if the car leaves the track (its centre less than 0.5 m from the edge), drives backwards or spins (more than 1 rad of heading error), completes the lap or reaches the step limit.
+
+The agent does not learn under the conditions it is tested in:
+
+| | Training | Test |
+|---|---|---|
+| Start | random point of the lap, up to 1 m off centre and 0.1 rad off heading, 0 to 25 m/s | start line, centred, standing |
+| Action | sampled from the policy | the mean of the policy |
+| Maximum length | 60 s (1,500 steps) | long enough for a full lap |
+
+A lap of Montmeló does not fit in 60 s. The agent learns in stretches and does not drive a whole lap until the test.
 
 ## The reward
 
 $$
-r_t = 0.1\,\Delta s - 0.02\,\dot\delta^2 - 0.005\,\dot p^2 - \max(|\beta| - 0.12,\ 0)^2 - c_{\text{end}}
+\begin{aligned}
+r_t ={} & 0.1\,\Delta s - 0.02\left(\frac{\Delta\delta}{\Delta\delta_{\max}}\right)^2 \\
+& - 0.005\left(\frac{\Delta p}{\Delta p_{\max}}\right)^2 \\
+& - \max(|\beta| - 0.12,\ 0)^2 - c_{\text{end}}
+\end{aligned}
 $$
 
-$\Delta s$ is progress along the centreline, $\beta$ the sideslip angle and $c_{\text{end}}$ the penalty for ending badly.
+$\Delta s$ is the progress along the centreline in one step, in metres. $\Delta\delta$ and $\Delta p$ are the changes of steering and pedal, divided by the most the actuators allow in 40 ms (1.2 rad/s and 6 s⁻¹). $\beta$ is the car's sideslip angle, in radians. $c_{\text{end}}$ is 10 if the episode ends badly (off track, backwards or a spin) and 0 otherwise: the same as losing 100 m of progress.
 
 <Callout title="The first trap">Without the sideslip penalty, the agent learned to brake in the hairpins by sliding until it stopped.</Callout>
 
 ## The algorithm: PPO
 
-I use [PPO](https://arxiv.org/abs/1707.06347), an actor-critic method. The **actor** is the policy (a Gaussian over steering and pedal) and the **critic** estimates the value $V_\phi(o)$. It is written directly in JAX, with my own [Adam](https://arxiv.org/abs/1412.6980).
+I use [PPO](https://arxiv.org/abs/1707.06347), an actor-critic method. The **actor** is the policy: a Gaussian over steering and pedal, with a standard deviation that is learned but does not depend on the observation. The **critic** estimates the value $V_\phi(o)$. They are two separate networks. It is written directly in JAX, with my own [Adam](https://arxiv.org/abs/1412.6980).
 
 <PPOLoop />
 
@@ -143,12 +169,14 @@ $$
 \delta_t = r_t + \gamma V(o_{t+1}) - V(o_t), \qquad \hat A_t = \sum_{l \ge 0} (\gamma\lambda)^l\, \delta_{t+l}
 $$
 
+Here $\delta_t$ is the temporal-difference error, not the steering. If the step ends the episode, $V(o_{t+1})$ is zero and the sum stops. The critic learns the return $R_t = \hat A_t + V(o_t)$.
+
 PPO avoids overly large policy changes by clipping the ratio $\rho_t = \pi_\theta(a_t|o_t) / \pi_{\theta_{old}}(a_t|o_t)$:
 
 $$
 \begin{aligned}
 L_{clip} &= -\hat{\mathbb{E}}\big[\min(\rho_t \hat A_t,\ \text{clip}(\rho_t, 1\pm\epsilon)\,\hat A_t)\big] \\
-L &= L_{clip} + \tfrac{c_v}{2}(V_\phi - R_t)^2 - c_e\, H[\pi_\theta]
+L &= L_{clip} + \tfrac{c_v}{2}\,\hat{\mathbb{E}}\big[(V_\phi(o_t) - R_t)^2\big] - c_e\, H[\pi_\theta]
 \end{aligned}
 $$
 
@@ -166,7 +194,7 @@ With $\gamma = 0.995$ at 25 Hz, the effective horizon $1/(1-\gamma)$ is about 8 
 
 ## The first result
 
-With the GT car and 600 million steps: **125.0 s** at Montmeló from a standing start, at about 1.4 g lateral.
+The conditions: GT car with the bicycle model, flat track, 600 million steps, a single seed, and training and test on the same circuit. The result: **125.0 s** at Montmeló from a standing start, at about 1.4 g lateral. (It cannot be compared with the times in part 3, where the car has four wheels and the track has elevation and kerbs.)
 
 It was not a good lap. The line wandered about ±4 m and the pedal was very nervous. Also, the time limit was treated as the end of the episode, without bootstrapping, a known simplification. But it completed the lap, and the interesting question could be asked: **what happens on a circuit it has never seen?**
 

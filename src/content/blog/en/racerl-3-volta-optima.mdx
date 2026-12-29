@@ -12,7 +12,7 @@ import { Image } from 'astro:assets';
 import volta from '../../../assets/racerl/volta-montmelo.png';
 import Collocation from '../../../components/racer/en/Collocation.astro';
 
-Completing a lap says nothing about its quality. A reference was needed: the **optimal lap** of the same car on the same circuit, computed with classical optimal control.
+[Part 2](../racerl-2-generalitzar/) ends with two groups of four models that complete almost every lap: the **fixed car** ones and the **randomised car** ones. But completing a lap says nothing about its quality. A reference was needed: the **optimal lap** of the same car on the same circuit, computed with classical optimal control.
 
 RL and optimisation answer different questions. The agent learns a **policy** $\pi(o)$ that reacts to local information. The optimiser computes a **trajectory** for one circuit, knowing all of it.
 
@@ -34,7 +34,7 @@ $$
 \end{aligned}
 $$
 
-with state $z = [n, e, v_x, v_y, r, \alpha_f, \alpha_r, \delta, p]$, actuator limits and an edge margin $m$. A small smoothing cost is added.
+with state $z = [n, e, v_x, v_y, r, \alpha_f, \alpha_r, \delta, p]$, actuator limits and an edge margin $m$. The controls $u$ are the rates of change of steering and pedal. The margin is that of the agent's exam, 0.5 m, and the track is the same too, with real elevation and kerbs. A small cost on the controls is added so that they do not oscillate.
 
 ## Direct collocation
 
@@ -42,12 +42,12 @@ The system is not integrated step by step: states at intermediate points are unk
 
 <Collocation />
 
-I use **two-stage Radau IIA**, with points at $h/3$ and $h$:
+I use **two-stage Radau IIA**, with points at $h/3$ and $h$, on intervals of $h \approx 3$ m. If $F_i = f(z_i,u)/\dot s_i$ is the derivative with respect to $s$ at each point:
 
 $$
 \begin{aligned}
-z_1 &= z_0 + h\left(\tfrac{5}{12} f(z_1) - \tfrac{1}{12} f(z_2)\right) \\
-z_2 &= z_0 + h\left(\tfrac{3}{4} f(z_1) + \tfrac{1}{4} f(z_2)\right)
+z_1 &= z_0 + h\left(\tfrac{5}{12} F_1 - \tfrac{1}{12} F_2\right) \\
+z_2 &= z_0 + h\left(\tfrac{3}{4} F_1 + \tfrac{1}{4} F_2\right)
 \end{aligned}
 $$
 
@@ -59,15 +59,15 @@ Each solution is driven again in the simulator in one-second windows: the median
 
 ## The gap
 
-We define the relative gap as $g = (T_{\text{agent}} - T^*)/T^*$. Median over completed laps on 29 circuits, two directions and four models, all starting at 10 m/s:
+We define the relative gap as $g = (T_{\text{agent}} - T^*)/T^*$, where $T^*$ is the time of the optimal lap. Agent and optimiser start alike, centred and at 10 m/s, because the optimiser's model is not valid for a standing car. Each column is four models on 58 laps, those of part 2: 232 attempts. The table gives the median of $g$ over completed laps and, in brackets, how many there are:
 
 | Car | Fixed car | Randomised car |
 |---|---|---|
-| nominal | 13.1% | 15.1% |
-| grip −10% | 12.4% | 14.0% |
-| grip −15% | 12.9% | 13.9% |
-| mass +10% | 12.4% | 14.0% |
-| mixed | 12.6% | 14.0% |
+| nominal | 13.1% (201) | 15.1% (213) |
+| grip −10% | 12.4% (113) | 14.0% (189) |
+| grip −15% | 12.9% (19) | 13.9% (136) |
+| mass +10% | 12.4% (130) | 14.0% (197) |
+| mixed | 12.6% (71) | 14.0% (170) |
 
 The median only counts completed laps. The fixed-car model completes far fewer with a changed car (survivorship bias), so the columns are not fully comparable.
 
@@ -75,14 +75,14 @@ The median only counts completed laps. The fixed-car model completes far fewer w
 
 <Image src={volta} alt="Speed, line and time lost at Montmeló" />
 
-The figure is from an intermediate model. Top, speed; middle, racing line; bottom, accumulated time lost. Across the circuits, with the nominal car:
+The figure is from one of the randomised-car models, driving the nominal car: 130.7 s against an optimum of 115.6 s. Top, speed; middle, racing line; bottom, accumulated time lost. Across the circuits, with the nominal car:
 
 - 56-58% is lost in corners, 22-26% under braking and 19-20% elsewhere;
 - in slow corners, minimum speed is 82-83% of the optimal one;
 - top speed stays at 62-68 m/s;
 - 95% of the lap is within 2.8 m of the centre; the optimum reaches 6.4 m.
 
-To price each habit, I imposed the same restrictions on the optimiser:
+To price each habit, I imposed the same restrictions on the optimiser (median of 14 circuits):
 
 | Optimum with | is slower by |
 |---|---|
@@ -91,17 +91,17 @@ To price each habit, I imposed the same restrictions on the optimiser:
 | at most 2.7 m from centre | 4.2% |
 | the last two together | 5.9% |
 
-Even with these limits, the agent is 6-8% slower.
+Even against the optimum with both limits, the models are 6.1% (fixed car) and 8.3% (randomised car) slower.
 
 ## Hypotheses and experiments
 
-Each variant changes **one thing only** and is compared on paired laps: same circuit, direction, fold and seed.
+Each variant changes **one thing only** and is compared on paired laps: same circuit, orientation (original or mirrored), fold and seed. The first two start from the randomised-car models.
 
-**Am I penalising sideslip too much?** The tyre peaks at about 0.17 rad and the reward penalises above 0.12. I raised the threshold to 0.25 rad: almost nothing changes.
+**Am I penalising sideslip too much?** The tyre gives its maximum force at about 0.17 rad of slip angle, and the reward penalises the car's sideslip above 0.12. They are not the same angle, but they are linked: the optimum exceeds 0.12 rad of sideslip over 38% of the lap. I raised the threshold to 0.25 rad and almost nothing changes: 0.1 points less gap with the nominal car, and the sideslip stays the same.
 
-**Does it see too little?** Going from 192 to 312 m of curvature does help: median top speed goes from 64.8 to 67.0 m/s and three of four models cut between 0.7 and 1.7 points.
+**Does it see too little?** Going from 25 to 40 points, from 192 to 312 m, does help: 1 point less gap; median top speed goes from 64.8 to 67.0 m/s and three of four models cut between 0.7 and 1.7 points.
 
-The reverse test, with the transformer of [part 4](../racerl-4-campionat/): if a trained agent has the road hidden beyond 96 m or less, it does not complete the laps; 128-176 m are enough. Hiding information from an agent is not the same as training it with less.
+The reverse test came later, with the transformer of [part 4](../racerl-4-campionat/): if a trained agent has the road hidden beyond 96 m or less, it does not complete the laps; 128-176 m are enough. Hiding information from an agent is not the same as training it with less.
 
 ## The mystery of the line
 
@@ -109,13 +109,25 @@ The optimum does the classic outside, inside, outside using the whole width: 0.7
 
 | Suspect | Test | Result |
 |---|---|---|
-| Unseen circuits | check the training ones | no |
-| Training margin | from 0.5 to 2 m | barely; only 2 m narrows it |
-| Too many tracks | train on Montmeló only | mostly no |
-| Small network | 3 layers of 512 | partly: 52% of the width |
+| Unseen circuits | drive the training ones | no: 45-50% of the width, much as on the others (42%) |
+| Training margin | from 0.5 to 2 m (bicycle models) | barely; only 2 m narrows it |
+| Too many tracks | train on Montmeló only | mostly no: 63% of the width, and no faster |
+| Small network | 3 layers of 512 instead of 2 of 256 | partly: 52% of the width |
 | Too little exploration | triple the entropy | could not be tested: noise diverged |
 
-The **larger network** was a clear change: 3 points less gap, faster in all 195 comparable laps and 221 laps completed out of 232. But it still uses only half of the track. **I have not fully explained it yet.**
+The **larger network** was a clear change. Against the fixed-car models, which differ only in the network: 3 points less gap (median 10.2%), faster in all 195 comparable laps and 221 laps completed out of 232. But it still uses only half of the track. **I have not fully explained it yet.**
+
+## Putting together what works
+
+So far each improvement had been tested on its own. The next step was a single model with all three: 3×512 network, 312 m of sight and randomised car. Again four models, 600 million steps each:
+
+| Model | Gap (nominal) | Laps, nominal | Laps, grip −15% |
+|---|---|---|---|
+| randomised car | 15.1% | 213 of 232 | 136 of 232 |
+| large network, fixed car | 10.2% | 221 of 232 | 9 of 232 |
+| **combined** | 10.9% | 223 of 232 | 186 of 232 |
+
+The combined model gives up very little pace against the large network and copes with a car that has less grip. It is the starting point of [part 4](../racerl-4-campionat/).
 
 ## References and tools
 

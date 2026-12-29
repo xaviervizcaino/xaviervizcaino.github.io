@@ -12,7 +12,7 @@ import { Image } from 'astro:assets';
 import volta from '../../../assets/racerl/volta-montmelo.png';
 import Collocation from '../../../components/racer/es/Collocation.astro';
 
-Completar una vuelta no dice nada de su calidad. Hacía falta un referente: la **vuelta óptima** del mismo coche en el mismo circuito, calculada con control óptimo clásico.
+La [parte 2](../racerl-2-generalitzar/) acaba con dos grupos de cuatro modelos que completan casi todas las vueltas: el de **coche fijo** y el de **coche variable**. Pero completar una vuelta no dice nada de su calidad. Hacía falta un referente: la **vuelta óptima** del mismo coche en el mismo circuito, calculada con control óptimo clásico.
 
 El RL y la optimización responden preguntas distintas. El agente aprende una **política** $\pi(o)$ que reacciona con información local. El optimizador calcula una **trayectoria** para un circuito concreto, conociéndolo entero.
 
@@ -34,7 +34,7 @@ $$
 \end{aligned}
 $$
 
-con el estado $z = [n, e, v_x, v_y, r, \alpha_f, \alpha_r, \delta, p]$, los límites de los actuadores y un margen $m$ en los bordes. Se añade un pequeño coste de suavizado.
+con el estado $z = [n, e, v_x, v_y, r, \alpha_f, \alpha_r, \delta, p]$, los límites de los actuadores y un margen $m$ en los bordes. Los controles $u$ son las velocidades de cambio de volante y pedal. El margen es el del examen del agente, 0,5 m, y la pista también es la misma, con altura real y pianos. Se añade un pequeño coste sobre los controles para que no oscilen.
 
 ## Colocación directa
 
@@ -42,12 +42,12 @@ No se integra el sistema paso a paso: los estados en puntos intermedios son inc�
 
 <Collocation />
 
-Uso **Radau IIA de dos etapas**, con puntos en $h/3$ y $h$:
+Uso **Radau IIA de dos etapas**, con puntos en $h/3$ y $h$, en tramos de $h \approx 3$ m. Si $F_i = f(z_i,u)/\dot s_i$ es la derivada respecto a $s$ en cada punto:
 
 $$
 \begin{aligned}
-z_1 &= z_0 + h\left(\tfrac{5}{12} f(z_1) - \tfrac{1}{12} f(z_2)\right) \\
-z_2 &= z_0 + h\left(\tfrac{3}{4} f(z_1) + \tfrac{1}{4} f(z_2)\right)
+z_1 &= z_0 + h\left(\tfrac{5}{12} F_1 - \tfrac{1}{12} F_2\right) \\
+z_2 &= z_0 + h\left(\tfrac{3}{4} F_1 + \tfrac{1}{4} F_2\right)
 \end{aligned}
 $$
 
@@ -59,15 +59,15 @@ Cada solución se vuelve a conducir en el simulador en ventanas de un segundo: l
 
 ## La distancia
 
-Definimos la distancia relativa como $g = (T_{\text{agent}} - T^*)/T^*$. Mediana sobre las vueltas completadas en 29 circuitos, dos sentidos y cuatro modelos, saliendo todos a 10 m/s:
+Definimos la distancia relativa como $g = (T_{\text{agent}} - T^*)/T^*$, donde $T^*$ es el tiempo de la vuelta óptima. Agente y optimizador salen igual, centrados y a 10 m/s, porque el modelo del optimizador no vale para un coche parado. Cada columna son cuatro modelos en 58 vueltas, las de la parte 2: 232 intentos. La tabla da la mediana de $g$ sobre las vueltas completadas y, entre paréntesis, cuántas son:
 
 | Coche | Coche fijo | Coche variable |
 |---|---|---|
-| nominal | 13,1 % | 15,1 % |
-| agarre −10 % | 12,4 % | 14,0 % |
-| agarre −15 % | 12,9 % | 13,9 % |
-| masa +10 % | 12,4 % | 14,0 % |
-| mezcla | 12,6 % | 14,0 % |
+| nominal | 13,1 % (201) | 15,1 % (213) |
+| agarre −10 % | 12,4 % (113) | 14,0 % (189) |
+| agarre −15 % | 12,9 % (19) | 13,9 % (136) |
+| masa +10 % | 12,4 % (130) | 14,0 % (197) |
+| mezcla | 12,6 % (71) | 14,0 % (170) |
 
 La mediana solo cuenta vueltas completadas. El modelo de coche fijo completa muchas menos con el coche cambiado (sesgo de supervivencia), así que las columnas no son del todo comparables.
 
@@ -75,14 +75,14 @@ La mediana solo cuenta vueltas completadas. El modelo de coche fijo completa muc
 
 <Image src={volta} alt="Velocidad, trazada y tiempo perdido en Montmeló" />
 
-La figura es de un modelo intermedio. Arriba, la velocidad; en medio, la trazada; abajo, el tiempo perdido acumulado. En el conjunto de circuitos, con el coche nominal:
+La figura es de uno de los modelos de coche variable, con el coche nominal: 130,7 s frente a 115,6 s de óptima. Arriba, la velocidad; en medio, la trazada; abajo, el tiempo perdido acumulado. En el conjunto de circuitos, con el coche nominal:
 
 - un 56-58 % se pierde en las curvas, un 22-26 % frenando y un 19-20 % en el resto;
 - en las curvas lentas, la velocidad mínima es el 82-83 % de la óptima;
 - la velocidad punta se queda en 62-68 m/s;
 - el 95 % de la vuelta pasa a menos de 2,8 m del centro; la óptima llega a 6,4 m.
 
-Para poner precio a cada hábito, impuse las mismas restricciones al optimizador:
+Para poner precio a cada hábito, impuse las mismas restricciones al optimizador (mediana de 14 circuitos):
 
 | La óptima con | es más lenta un |
 |---|---|
@@ -91,17 +91,17 @@ Para poner precio a cada hábito, impuse las mismas restricciones al optimizador
 | máximo 2,7 m desde el centro | 4,2 % |
 | las dos últimas juntas | 5,9 % |
 
-Incluso con estas limitaciones, el agente es un 6-8 % más lento.
+Incluso comparados con la óptima que tiene las dos limitaciones, los modelos son un 6,1 % (coche fijo) y un 8,3 % (coche variable) más lentos.
 
 ## Hipótesis y experimentos
 
-Cada variante cambia **una sola cosa** y se compara en vueltas emparejadas: mismo circuito, sentido, pliegue y semilla.
+Cada variante cambia **una sola cosa** y se compara en vueltas emparejadas: mismo circuito, orientación (original o en espejo), pliegue y semilla. Las dos primeras parten de los modelos de coche variable.
 
-**¿Penalizo demasiado el derrape?** El neumático hace el pico hacia 0,17 rad y la recompensa penaliza por encima de 0,12. Subí el umbral a 0,25 rad: casi no cambia nada.
+**¿Penalizo demasiado el derrape?** El neumático da la fuerza máxima hacia 0,17 rad de deriva, y la recompensa penaliza el derrape del coche por encima de 0,12. No son el mismo ángulo, pero van ligados: la óptima supera los 0,12 rad de derrape durante el 38 % de la vuelta. Subí el umbral a 0,25 rad y casi no cambia nada: 0,1 puntos menos de distancia con el coche nominal, y el derrape se queda igual.
 
-**¿Ve demasiado poco?** Pasar de 192 a 312 m de curvatura sí ayuda: la velocidad punta mediana va de 64,8 a 67,0 m/s y tres de cuatro modelos recortan entre 0,7 y 1,7 puntos.
+**¿Ve demasiado poco?** Pasar de 25 a 40 puntos, de 192 a 312 m, sí ayuda: 1 punto menos de distancia; la velocidad punta mediana va de 64,8 a 67,0 m/s y tres de cuatro modelos recortan entre 0,7 y 1,7 puntos.
 
-La prueba inversa, con el transformer de la [parte 4](../racerl-4-campionat/): si a un agente ya entrenado se le oculta la pista a partir de 96 m o menos, no completa las vueltas; con 128-176 m le basta. Ocultar información a un agente no es lo mismo que entrenarlo con menos.
+La prueba inversa es posterior, con el transformer de la [parte 4](../racerl-4-campionat/): si a un agente ya entrenado se le oculta la pista a partir de 96 m o menos, no completa las vueltas; con 128-176 m le basta. Ocultar información a un agente no es lo mismo que entrenarlo con menos.
 
 ## El misterio de la trazada
 
@@ -109,13 +109,25 @@ La óptima hace el clásico fuera, dentro, fuera usando todo el ancho: 0,73, 0,9
 
 | Sospecha | Prueba | Resultado |
 |---|---|---|
-| Circuitos desconocidos | mirar los de entrenamiento | no |
-| Margen de entrenamiento | de 0,5 a 2 m | casi no; solo 2 m la estrechan |
-| Demasiada variedad de pistas | entrenar solo en Montmeló | en gran parte no |
-| Red pequeña | 3 capas de 512 | en parte: 52 % del ancho |
+| Circuitos desconocidos | conducir los de entrenamiento | no: 45-50 % del ancho, como en los demás (42 %) |
+| Margen de entrenamiento | de 0,5 a 2 m (modelos de bicicleta) | casi no; solo el de 2 m la estrecha |
+| Demasiada variedad de pistas | entrenar solo en Montmeló | en gran parte no: 63 % del ancho, y no es más rápido |
+| Red pequeña | 3 capas de 512 en lugar de 2 de 256 | en parte: 52 % del ancho |
 | Poca exploración | triplicar la entropía | no se pudo probar: el ruido divergió |
 
-La **red más grande** fue un cambio claro: 3 puntos menos de distancia, más rápida en las 195 vueltas comparables y 221 vueltas completadas de 232. Pero sigue usando solo la mitad de la pista. **Todavía no lo tengo explicado del todo.**
+La **red más grande** fue un cambio claro. Comparada con el coche fijo, que solo se diferencia en la red: 3 puntos menos de distancia (10,2 % de mediana), más rápida en las 195 vueltas comparables y 221 vueltas completadas de 232. Pero sigue usando solo la mitad de la pista. **Todavía no lo tengo explicado del todo.**
+
+## Juntar lo que funciona
+
+Hasta aquí cada mejora se había probado por separado. El siguiente paso fue un solo modelo con las tres: red de 3×512, 312 m de vista y coche variable. También cuatro modelos, 600 millones de pasos cada uno:
+
+| Modelo | Distancia (nominal) | Vueltas, nominal | Vueltas, agarre −15 % |
+|---|---|---|---|
+| coche variable | 15,1 % | 213 de 232 | 136 de 232 |
+| red grande, coche fijo | 10,2 % | 221 de 232 | 9 de 232 |
+| **combinado** | 10,9 % | 223 de 232 | 186 de 232 |
+
+El combinado pierde muy poco ritmo respecto a la red grande y aguanta un coche con menos agarre. Es el punto de partida de la [parte 4](../racerl-4-campionat/).
 
 ## Referencias y herramientas
 

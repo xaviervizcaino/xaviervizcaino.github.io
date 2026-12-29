@@ -16,19 +16,19 @@ import robustesa from '../../../assets/racerl/robustesa-en.png';
 import Pieces from '../../../components/racer/en/Pieces.astro';
 import Vehicles from '../../../components/racer/en/Vehicles.astro';
 
-An agent trained on a single circuit can memorise it. I wanted it to learn to **drive**. Formally: train on a distribution of tasks $p(\mathcal{T})$ and evaluate on tasks that were not part of it.
+In [part 1](../racerl-1-simulador/) an agent completed Montmeló, but it had only ever driven there. An agent trained on a single circuit can memorise it. I wanted it to learn to **drive**. Formally: train on a distribution of tasks $p(\mathcal{T})$ and evaluate on tasks that were not part of it.
 
 $$
 \max_\theta\ \mathbb{E}_{\mathcal{T}\sim p_{\text{train}}} \big[J_{\mathcal{T}}(\theta)\big], \qquad \text{measured on } \mathcal{T} \sim p_{\text{test}}
 $$
 
-The difference between $p_{\text{train}}$ and $p_{\text{test}}$ is the generalisation gap.
+The difference between $p_{\text{train}}$ and $p_{\text{test}}$ is what creates the generalisation gap: what the agent loses when it moves from one set of circuits to the other. In this part the car, the reward and PPO are those of part 1 until stated otherwise; every model trains for 600 million steps.
 
 ## First attempt: random circuits
 
-I wrote a seed-reproducible generator of closed circuits with two styles: polygons with vertices rounded by arcs, and radial curves $r(\theta)$ with smooth harmonics. Each episode drew a different circuit.
+I wrote a seed-reproducible generator of closed circuits with two styles: polygons with vertices rounded by arcs, and radial curves $r(\theta)$ with smooth harmonics. Each episode draws one of the 128 training circuits.
 
-The exam: the real Formula 1 circuits, in both directions.
+The exam: the real Formula 1 circuits, which the agent has never seen. One lap from a standing start, without leaving the track. Each circuit is driven twice, as it is and **mirrored** (left for right), which for the car is another circuit. The 25 on the calendar (2025 plus Madrid 2026) give 50 laps. With four former ones (Hockenheim, Nürburgring, Sepang and Sochi) that makes 29 circuits and **58 laps**, the exam for the rest of the series.
 
 <Image src={circuits} alt="The real circuits used for testing" />
 
@@ -38,10 +38,23 @@ The result was poor. A second version of the generator, with tighter hairpins, d
 
 | Test | Generator v1 | Generator v2 |
 |---|---|---|
-| 33 test circuits | 27 and 28 laps | 29 and 27 laps |
+| 33 test circuits (Montmeló and 32 new invented ones) | 27 and 28 laps | 29 and 27 laps |
 | 50 laps on F1 circuits | 6 and 8 | 11 and 4 |
 
-That is two seeds per generator, and the variation between seeds is as large as the effect. They often failed at the first heavy braking point, even at speeds the invented circuits also covered. The cause of this gap is still open.
+That is two seeds per generator, and the variation between seeds is as large as the effect. They often failed at the first heavy braking point, even at speeds the invented circuits also covered. At that point I did not know the cause; the rest of this part is the search for it.
+
+### More variety
+
+The first suspicion: too few circuits, and too easy. A third version of the generator added proper chicanes and radii down to 10 m, and I tried making more of them:
+
+| Training circuits | Steps | Laps out of 58 (two seeds) |
+|---|---|---|
+| 128 | 600 M | 18 and 21 |
+| 1,024 | 600 M | 39 and 25 |
+| 4,096 | 600 M | 28 and 25 |
+| 1,024 | 1,200 M | 22 and 15 |
+
+Variety helps, but it stalls at around half of the laps, and training twice as long improved nothing. It was not just a matter of quantity.
 
 ## Pieces of real circuits
 
@@ -55,27 +68,39 @@ Each piece is described by its curvature $\kappa(s)$ and widths. Deforming curva
 
 Some cross themselves, like Suzuka. That is fine: the environment only projects the car locally.
 
-To avoid contamination, circuits are split into two halves, **A and B**: a two-fold cross-validation. What matters is how the A model drives the B circuits, and vice versa.
+To avoid contamination, the 29 circuits are split into two halves, **A and B** (15 and 14): a two-fold cross-validation. Each model trains on 1,024 circuits made only from pieces of its own half. What matters is how the A model drives the B circuits, and vice versa.
 
-## Margins, kerbs and elevation
+On their own, the pieces solved nothing: 29 and 35 laps out of 58 on unseen circuits, much like the invented ones. And all four models went off at the same places, even on circuits whose pieces they had trained on.
 
-Laps completed out of 58, mean of four models (2 folds × 2 seeds):
+## Margins, kerbs and a misleading curvature
 
-| Training on pieces | Laps |
-|---|---|
-| baseline | 33.5 |
-| with a 1.5 m safety margin | 46 |
-| with margin and 1 m kerbs | 54 |
+These are the changes that did move the result. The first column is the mean of four models (2 folds × 2 seeds) over the 58 laps, including those of their own half. The second only counts **unseen** circuits: the A model on B's plus the B model on A's, for each seed.
 
-The margin forces training on a narrower track than the exam. Kerbs help, but it must be said that they also widen the track used for evaluation.
+| Training on pieces | Laps out of 58 | Unseen only |
+|---|---|---|
+| baseline | 33.5 | 29 and 35 |
+| 1.5 m safety margin | 46.0 | 46 and 43 |
+| margin and 1 m kerbs | 46.3 | 48 and 45 |
+| the same weights, with the curvature corrected | 54.8 | 54 and 54 |
+| trained again with the curvature corrected | 53.8 | 53 and 51 |
 
-Then I added **elevation**, with real heights from [OpenF1](https://openf1.org). Slope enters as a component of gravity, and vertical curvature $\kappa_v = d^2z/ds^2$ changes the normal load, roughly $g_n \approx g\cos\theta + v^2 \kappa_v$.
+**The margin.** In training, the episode is cut 1.5 m from the edge; in the exam, 0.5 m from it. The agent learns on a narrower track than the exam's and has room left for error. The price is 2.3% more time per lap. With kerbs I tried four margins: 0.5, 1, 1.5 and 2 m give 32.8, 40.8, 46.3 and 47.8 laps. The 2 m one gains almost nothing and is slower, so I kept 1.5 m.
 
-On circuits with elevation, models trained on flat ground completed 50 laps; those trained with elevation, 54; and those trained with elevation **without observing the slope**, 56. Having practised it seems to matter more than seeing it, although four models are not enough to make it a law. I later checked it with the transformer of [part 4](../racerl-4-campionat/): without slope and crests it drives almost the same.
+**The kerbs.** They add 1 m of usable width per side in corners of less than 150 m radius, with the same grip as the asphalt, both in training and in the exam. They make the track more realistic, but they did not clearly add laps. This row is not exactly the same test as the previous one either: in between I fixed the loading of some circuits, where the interpolation bulged by up to 57 m on long straights. On the corrected layouts and with kerbs, the models of the second row also complete 46.0 laps.
+
+**The curvature.** The most instructive jump did not come from training. The agent was reading a filtered curvature but driving on the unfiltered track: where the real radius was 5-8 m, it saw 11-13. It saw corners as more open than they were. With a shorter filter (5 m), the same weights went from 46.3 to 54.8 laps, and training again added nothing.
+
+So much of the gap from the beginning had two causes: too little margin and an observation that did not tell the truth. Monaco is still the hardest circuit.
+
+## Elevation
+
+Then I added **elevation**. The 25 circuits on the calendar have real heights from [OpenF1](https://openf1.org); there is no data for the four former ones, which stay flat. Training circuits get an invented relief, with 5-80 m between the lowest and highest points and slopes of up to about 15%. Slope enters as a component of gravity, and vertical curvature $\kappa_v = d^2z/ds^2$ changes the normal load, roughly $g_n \approx g\cos\theta + v^2 \kappa_v$: a crest unloads the car and a dip loads it. There is no banking.
+
+On circuits with elevation, models trained on flat ground completed 50.3 laps out of 58; those trained with elevation, 53.8; and those trained with elevation **without observing the slope**, 55.8. Those that see it are 1.9% faster, but hiding it from them once trained does not change their time (−0.1%), so the gain cannot be credited to that signal. Having practised it seems to matter more than seeing it, although four models are not enough to make it a law. From here on all models observe the slope at the same 25 points and the vertical curvature: 62 inputs instead of 36. I later checked it with the transformer of [part 4](../racerl-4-campionat/): without slope and crests it drives almost the same.
 
 ## From two wheels to four
 
-The bicycle model is too forgiving. Its replacement has **four wheels**, each with its own load and friction ellipse.
+The bicycle model is too forgiving: the models with elevation that completed 53.8 laps with it complete 40.8 when they drive the more realistic car that comes next. Its replacement has **four wheels**, each with its own load and friction ellipse.
 
 <Vehicles />
 
@@ -99,9 +124,11 @@ The differential and the left-right force difference add yaw moments. Overall, t
 
 ## A car that changes
 
-With [domain randomisation](https://arxiv.org/abs/1703.06907), each training episode draws the car: each parameter $\phi_i$ (grip, mass, centre of gravity, stiffness, power, brakes, aerodynamics) is multiplied by a uniform factor $\mathcal{U}(1-w_i,\ 1+w_i)$. **The agent does not know which one it got**, so it must find a robust policy.
+With [domain randomisation](https://arxiv.org/abs/1703.06907), each training episode draws the car: each parameter $\phi_i$ (grip, mass, centre of gravity, stiffness, power, brakes, aerodynamics) is multiplied by a uniform factor $\mathcal{U}(1-w_i,\ 1+w_i)$. **The agent does not know which one it got**, so it must find a robust policy. The ranges go from ±3% (grip balance between axles) to ±20% (relaxation length); grip, mass, power and brakes vary by ±10% and downforce by ±15%.
 
 <Image src={robustesa} alt="Laps completed by training type and test car" />
+
+Laps out of 58, mean of four models per column, with real elevation and a standing start. The three groups share the network, the training circuits and the number of steps:
 
 | Test car | Trained on bicycle | Four wheels | Randomised car |
 |---|---|---|---|
@@ -111,9 +138,9 @@ With [domain randomisation](https://arxiv.org/abs/1703.06907), each training epi
 | mass +10% | 12.3 | 32.8 | 49.3 |
 | mixed changes | 4.0 | 18.0 | 42.5 |
 
-The car driven is always the four-wheel one. The price of robustness is 1.5% more lap time with the nominal car. The randomisation ranges are design choices, not measured data.
+The car driven is always the four-wheel one. The mixed changes are grip −7%, mass +7%, power +8%, downforce −15% and the centre of gravity 3% further back. The price of robustness is 1.5% more lap time with the nominal car. The randomisation ranges are design choices, not measured data.
 
-Now the agent finishes laps. The next question: **are they good ones?**
+Now the agent finishes almost every lap, including on circuits it has not seen. The next question: **are they good ones?** The models in the last two columns, fixed car and randomised car, are the ones I measure in [part 3](../racerl-3-volta-optima/).
 
 ## References and tools
 
