@@ -17,7 +17,7 @@ h1, h2, h3 { line-height: 1.25; }
 .posts li { padding: 1rem 0; border-bottom: 1px solid var(--line); }
 .posts time { display: block; } .posts a { font-size: 1.2rem; } .posts p { margin: .25rem 0 0; }
 pre { padding: 1rem; overflow-x: auto; border: 1px solid var(--line); border-radius: 6px; font-size: .85rem; }
-@media (prefers-color-scheme: dark) { .astro-code, .astro-code span { color: var(--shiki-dark) !important; background-color: var(--shiki-dark-bg) !important; } }
+[data-theme="dark"] :is(.astro-code, .astro-code span) { color: var(--shiki-dark) !important; background-color: var(--shiki-dark-bg) !important; }
 img { max-width: 100%; height: auto; }
 .katex-display { overflow-x: auto; overflow-y: hidden; }
 footer { margin-top: 3rem; border-top: 1px solid var(--line); padding-top: 1rem; }
@@ -73,3 +73,13 @@ article table { display: block; overflow-x: auto; border-collapse: collapse; fon
 .diag .l { fill: none; stroke: currentColor; stroke-width: 1.4; } .diag .dash { stroke-dasharray: 5 5; }
 .diag .dot { fill: #f47230; } .diag .w { fill: currentColor; }
 .katex-display { overflow-x: auto; overflow-y: hidden; }
+
+/* Tema clar/fosc: el botó mostra la icona del tema al qual es canvia */
+:root[data-theme="light"] { color-scheme: light; } :root[data-theme="dark"] { color-scheme: dark; }
+header nav { align-items: center; }
+.theme { display: none; place-items: center; width: 2.25rem; height: 2.25rem; margin: -.4rem; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--fg); cursor: pointer; }
+[data-theme] .theme { display: grid; } .theme:hover { color: var(--accent); } .theme:focus-visible { outline: 2px solid var(--accent); }
+.theme svg { width: 1.25rem; height: 1.25rem; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+[data-theme="light"] .sun, [data-theme="dark"] .moon { display: none; }
+/* Gràfiques en fosc: inverteix la claredat, conserva el to i fon el fons amb el de la pàgina */
+[data-theme="dark"] :is(.chart, .sheets) img { filter: invert(1) hue-rotate(180deg); mix-blend-mode: screen; }

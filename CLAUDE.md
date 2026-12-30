@@ -15,6 +15,7 @@ This repository is public: no e-mail addresses, private paths, credentials or un
 
 - Frontmatter: `title`, `description`, `date`, `topics` (`ia`, `xarxes-neuronals`, `rl`; add new ones in `src/content.config.ts` and `src/i18n.ts`), `type` (`article`, `explicacio`, `nota`), and optionally `series`, `part`, `draft`.
 - Images in `src/assets/<project>/`, components in `src/components/<project>/`, videos and standalone HTML in `public/<project>/`.
+- Plot figures on a white background and show them with `Chart`: the dark theme recolours them with CSS (lightness inverted, hue kept). Do not use `Chart` for photos, and do not refer to a colour as light or dark in the text.
 - `draft: true` in the three languages keeps a post out of the site and turns its check errors into warnings.
 - Keep `katex` at the version `rehype-katex` uses. A newer stylesheet breaks subscripts and fractions.
 

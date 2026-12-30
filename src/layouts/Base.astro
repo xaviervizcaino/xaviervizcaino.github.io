@@ -15,6 +15,20 @@ const t = ui[lang];
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <script is:inline>
+    // Before the first paint, so the page never flashes the other theme
+    (() => {
+      const system = matchMedia('(prefers-color-scheme: dark)');
+      const saved = () => { try { return localStorage.getItem('theme'); } catch { return null; } };
+      const apply = () => {
+        const s = saved();
+        document.documentElement.dataset.theme = s === 'light' || s === 'dark' ? s : system.matches ? 'dark' : 'light';
+      };
+      apply();
+      system.addEventListener('change', apply);
+      addEventListener('storage', apply);
+    })();
+  </script>
   <title>{title ? `${title} · ${ui[lang].siteTitle}` : ui[lang].siteTitle}</title>
   <meta name="description" content={description ?? t.tagline} />
   <link rel="canonical" href={new URL(url(lang, path), Astro.site)} />
@@ -34,11 +48,20 @@ const t = ui[lang];
              title={available.includes(l) ? undefined : t.missing}>{l.toUpperCase()}</a>
         ))}
       </span>
+      <button class="theme" type="button" aria-label={t.theme} title={t.theme}>
+        <svg class="moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5Z" /></svg>
+        <svg class="sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4.2" /><path d="M12 2v2.5M12 19.5V22M2 12h2.5M19.5 12H22M4.9 4.9l1.8 1.8M17.3 17.3l1.8 1.8M4.9 19.1l1.8-1.8M17.3 6.7l1.8-1.8" /></svg>
+      </button>
     </nav>
   </header>
   <main><slot /></main>
   <footer>© {new Date().getFullYear()} {AUTHOR} · <a href={url(lang, 'rss.xml')}>RSS</a></footer>
 <script>
+  document.querySelector('.theme')?.addEventListener('click', () => {
+    const root = document.documentElement;
+    root.dataset.theme = root.dataset.theme === 'dark' ? 'light' : 'dark';
+    try { localStorage.setItem('theme', root.dataset.theme); } catch { /* storage blocked: the choice lasts for this page */ }
+  });
   addEventListener('scroll', () => {
     const bar = document.querySelector<HTMLElement>('.progress');
     if (bar) bar.style.width = `${(100 * scrollY) / Math.max(1, document.documentElement.scrollHeight - innerHeight)}%`;
